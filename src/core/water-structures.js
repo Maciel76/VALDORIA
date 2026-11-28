@@ -11,3 +11,8 @@ export const sluicePlane=1.77;
 export const sluiceBottom=-2.2;
 export const sluiceLeafHeight=6;
 export const sluiceAngle=95*Math.PI/180;
+
+export function sluicePierTransform(leafTop,{bottom,height}){
+  const scale=Math.max(1.17,(leafTop+1.2-bottom)/height);
+  return {scale,offset:bottom*(1-scale)};
+}

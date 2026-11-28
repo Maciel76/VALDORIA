@@ -3,6 +3,7 @@ import { economy, expansionCost, harvestInterval, times } from '../core/kingdom.
 import { buildingLevel, buildingStyle, buildingUpgrade, canLevel, isHousing } from '../core/building-levels.js';
 import { gates, plotDimensions } from '../core/geometry.js';
 import { buildingEconomy,buildingLevels,constructionCost,economyRules,isDecoration,objectLevel,resources } from '../core/economy-rules.js';
+import { barnCapacity, foodStorage } from '../core/food-storage.js';
 import {
   fortificationRole,fortificationLevel,fortificationUpgradeCost,
   isFixedFortification,isVillageGate,isVillageWall,villageGateNames
@@ -280,7 +281,7 @@ export class HUD {
       byTime.setAttribute('title',period[1]);
       refreshIcons();
     }
-    drawMinimap(this.root.querySelector('#minimap'),state,position);
+    if(!this.territoryOpen)drawMinimap(this.root.querySelector('#minimap'),state,position);
   }
   tax(state) {
     const seconds=Math.max(0,Math.ceil((state.nextTaxAt-Date.now())/1000));
@@ -374,6 +375,7 @@ export class HUD {
           ?button('show-building-upgrade',`Melhorar para o nível ${upgrade.level}`,'arrow-up-circle','class="gate-button"')
           :tool('show-building-upgrade',`Melhorar para o nível ${upgrade.level}`,'arrow-up-circle')):''}
         ${!readOnly&&gates.has(object.type)?button('gate',gateLabel,object.open?'door-closed':'door-open','class="gate-button"'):''}
+        ${object.type==='barn'?button('food-storage','Estoque de alimentos','wheat','class="gate-button"'):''}
         ${readOnly||isFixedFortification(object)?'':tool('move','Mover construção','move')+tool('rotate-object','Girar construção','rotate-cw')+tool('delete','Excluir construção','trash-2')}
         ${tool('clear-selection','Limpar seleção','x')}</div>`;
       this.selection.setAttribute('aria-label',`${readOnly?'Construção':'Ações para'} ${name}`);
@@ -392,6 +394,7 @@ export class HUD {
       if(gates.has(object.type))actions.unshift(['gate',object.open?'Fechar portão':'Abrir portão',object.open?'door-closed':'door-open']);
       if(upgrade)actions.unshift(['show-building-upgrade',`Melhorar para o nível ${upgrade.level}`,'arrow-up-circle']);
       if(object.type==='barracks')actions.unshift(['train','Treinar tropas','swords']);
+      if(object.type==='barn')actions.unshift(['food-storage','Estoque de alimentos','wheat']);
       this.selection.innerHTML=`<div class="selection-card">
         <h3>${name}</h3><small>Nível ${level}</small>
         <div class="selection-effects">${effects||'<span>Sem produção ativa</span>'}</div>
@@ -457,6 +460,7 @@ export class HUD {
     if(before.jobs!==after.jobs)changes.push(`<div>${icon('hammer')}<span>Empregos</span><strong>${before.jobs} → ${after.jobs}</strong></div>`);
     if(before.gold!==after.gold)changes.push(`<div>${icon('coins')}<span>Ouro por ciclo</span><strong>${before.gold} → ${after.gold}</strong></div>`);
     if(before.publicOrder!==after.publicOrder)changes.push(`<div>${icon('shield')}<span>Ordem pública</span><strong>${before.publicOrder} → ${after.publicOrder}</strong></div>`);
+    if(item.id==='barn')changes.push(`<div>${icon('wheat')}<span>Capacidade de alimentos</span><strong>${fmt.format(barnCapacity(object))} → ${fmt.format(barnCapacity(upgrade.object))}</strong></div>`);
     if(before.resource!==after.resource||before.quantity!==after.quantity){
       const output=rule=>rule.resource?`${fmt.format(rule.quantity)} ${resources[rule.resource]}`:'—';
       changes.push(`<div>${icon('wheat')}<span>Recurso por ciclo</span><strong>${output(before)} → ${output(after)}</strong></div>`);
@@ -467,7 +471,8 @@ export class HUD {
     }
     const title={stockade:'Melhorar castelo',watch:'Melhorar torre de vigia',farm:'Melhorar fazenda',
       market:'Melhorar mercado',watermill:'Melhorar moinho d’água',windmill:'Melhorar moinho de vento',
-      chapel:'Melhorar capela',church:'Melhorar igreja',barracks:'Melhorar quartel'}[item.id] ??
+      chapel:'Melhorar capela',church:'Melhorar igreja',barracks:'Melhorar quartel',bakery:'Melhorar padaria',
+      stable:'Melhorar estábulo',council:'Melhorar conselho',barn:'Melhorar celeiro'}[item.id] ??
       (isHousing(item.id)?'Melhorar moradia':'Melhorar construção');
     const unit=item.id==='barracks'?troopTypes[upgrade.level-1]:null;
     this.modal(title,`<div class="building-upgrade">
@@ -557,10 +562,8 @@ export class HUD {
   }
   showTerritory(state,selected) {
     if(usesLots(state.territory)){
-      const lots=expansionOptions(state.territory);
       this.modal('Expandir território',`<p class="modal-intro">Escolha no mapa um lote vizinho de ${LOT_SIZE} × ${LOT_SIZE} m. A muralha acompanha o novo limite.</p>
-        <label class="lot-picker">Lote <select id="expansion-lot" ${lots.length?'':'disabled'}>
-          ${lots.map(id=>`<option value="${id}">Lote (${id.replace(',',', ')})</option>`).join('')}</select></label>
+        <label class="lot-picker">Lote <select id="expansion-lot"></select></label>
         <div class="modal-actions"><span class="territory-balance" role="status"></span>
           ${button('expand','Comprar lote','coins','class="primary" disabled')}</div>`,'territory-panel',false);
       this.updateTerritory(state,selected);
@@ -578,7 +581,18 @@ export class HUD {
   }
   updateTerritory(state,selected) {
     const lots=usesLots(state.territory);
-    if(lots)this.popup.querySelector('#expansion-lot').value=selected??'';
+    const options=expansionOptions(state.territory);
+    if(lots){
+      const picker=this.popup.querySelector('#expansion-lot');
+      if(this.lotChoices!==options||picker.options.length!==options.length+1){
+        const prompt=new Option('Selecione um lote','');
+        prompt.disabled=true;
+        picker.replaceChildren(prompt,...options.map(id=>new Option(`Lote (${id.replace(',',', ')})`,id)));
+        this.lotChoices=options;
+      }
+      picker.disabled=!options.length;
+      if(picker.value!==(selected??''))picker.value=selected??'';
+    }
     for(const option of this.popup.querySelectorAll('[data-action="preview-expansion"]')){
       const {value}=option.dataset;
       option.disabled=state.territory[value]>=LIMIT;
@@ -593,19 +607,53 @@ export class HUD {
       selected?'Comprar ao '+names[selected].toLowerCase():'Comprar faixa';
     const status=this.popup.querySelector('.territory-balance');
     const balance=fmt.format(state.gold)+' ouro disponível';
-    const message=!selected?'Limite de expansão atingido.':
+    const message=!options.length?'Limite de expansão atingido.':!selected?`${balance} · Escolha outro lote`:
       state.gold<cost?balance+' · Saldo insuficiente':balance;
     if(status.textContent!==message)status.textContent=message;
+  }
+  focusLotPicker(){
+    const picker=this.popup.querySelector('#expansion-lot');
+    (picker?.disabled?this.popup.querySelector('[data-action="close"]'):picker)?.focus({preventScroll:true});
   }
   showProduction(state) {
     const stock=state.resources??{};
     const {production:output={},publicOrder,bonusGold,bonusPercent}=economy(state);
-    const rows=Object.entries(resources).filter(([id])=>stock[id]||output[id]).map(([id,name])=>
+    const rows=Object.entries(resources).filter(([id])=>id!=='food'&&(stock[id]||output[id])).map(([id,name])=>
       `<li><strong>${name}</strong> · ${fmt.format(stock[id]??0)} em estoque · +${fmt.format(output[id]??0)} por ciclo</li>`);
+    const {capacity,stored,waiting}=foodStorage(state);
+    if(capacity||stored||waiting||output.food){
+      rows.unshift(`<li><strong>Alimentos</strong> · ${fmt.format(stored)} de ${fmt.format(capacity)} em estoque · +${fmt.format(output.food??0)} por ciclo
+        ${waiting?`<br>${fmt.format(waiting)} aguardando espaço`:''}</li>`);
+    }
     this.modal('Produção do reino',`<p class="modal-intro"><strong>${fmt.format(publicOrder)} pontos de ordem pública</strong><br>
       +${percent.format(bonusPercent)}% de arrecadação (+${fmt.format(bonusGold)} ouro por ciclo)</p>
       ${rows.length?`<ul class="help-content">${rows.join('')}</ul>`:
         '<p class="modal-intro">Nenhuma construção produz recursos neste reino.</p>'}`);
+  }
+  get foodStorageOpen() {
+    return this.popup.open&&this.popup.classList.contains('food-storage');
+  }
+  showFoodStorage(state,barn) {
+    this.modal('Estoque de alimentos',`<div class="building-upgrade">
+      <h3>${buildingStyle(barn)}</h3>
+      <p>Nível ${buildingLevel(barn)} · Capacidade deste celeiro de <strong>${fmt.format(barnCapacity(barn))}</strong></p>
+      <div class="upgrade-effects">
+        <div>${icon('wheat')}<span>Estoque do reino</span><strong id="food-stock"></strong></div>
+        <div>${icon('store')}<span>Aguardando espaço</span><strong id="food-pending"></strong></div>
+        <div>${icon('rotate-cw')}<span>Produção por ciclo</span><strong id="food-output"></strong></div>
+      </div>
+      <meter id="food-meter" aria-label="Capacidade utilizada" min="0"></meter>
+    </div>`,'food-storage');
+    this.updateFoodStorage(state);
+  }
+  updateFoodStorage(state) {
+    const {capacity,stored,waiting}=foodStorage(state);
+    this.popup.querySelector('#food-stock').textContent=`${fmt.format(stored)} / ${fmt.format(capacity)}`;
+    this.popup.querySelector('#food-pending').textContent=fmt.format(waiting);
+    this.popup.querySelector('#food-output').textContent=`+${fmt.format(economy(state).production?.food??0)}`;
+    const gauge=this.popup.querySelector('#food-meter');
+    gauge.max=Math.max(1,capacity);
+    gauge.value=stored;
   }
   showSettings(state,slot,localProfile,online,conflicted) {
     this.modal('Configurações',`<form id="settings-form" class="settings-form"><label>Nome do reino<input name="realm" required maxlength="38" value="${escapeHTML(state.name)}"></label>

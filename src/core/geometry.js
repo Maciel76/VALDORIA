@@ -5,6 +5,10 @@ import { buildingLevel } from './building-levels.js';
 import farmLayouts from './farm-layouts.json' with {type:'json'};
 import marketLayouts from './market-layouts.json' with {type:'json'};
 import sanctuaryLayouts from './sanctuary-layouts.json' with {type:'json'};
+import bakeryLayouts from './bakery-layouts.json' with {type:'json'};
+import stableLayouts from './stable-layouts.json' with {type:'json'};
+import councilLayouts from './council-layouts.json' with {type:'json'};
+import barnLayouts from './barn-layouts.json' with {type:'json'};
 import { bridges,riverBridgeDeck,riverBridgeLength,sluiceHinge,sluicePlane } from './water-structures.js';
 import { onVillagePerimeter,worldObjects } from '../world/perimeter.js';
 import { BAND, bounds, directions, inWater, landHeight, landHeightRange, ownedLandscapeCell, ownsRectangle,terrainHeight, waterDistance, waterLevel } from '../world/terrain-data.js';
@@ -17,9 +21,10 @@ export const fixedRotation = value => ((value % 4) + 4) % 4;
 const box = (x,z,w,d) => ({x,z,w,d});
 const farmColliders=farmLayouts.map(layout=>layout.map(([x,z,w,d])=>box(x,z,w,d)));
 const marketColliders=marketLayouts.map(layout=>layout.map(([x,z,w,d])=>box(x,z,w,d)));
-const sanctuaries=Object.fromEntries(Object.entries(sanctuaryLayouts).map(([type,levels])=>
+const buildingLayouts=Object.fromEntries(Object.entries({...sanctuaryLayouts,bakery:bakeryLayouts,stable:stableLayouts,
+  council:councilLayouts,barn:barnLayouts}).map(([type,levels])=>
   [type,levels.map(({w,d,solids})=>({w,d,colliders:solids.map(([x,z,w,d])=>box(x,z,w,d))}))]));
-const sanctuaryLayout = object => sanctuaries[object.type]?.[buildingLevel(object)-1];
+const buildingLayout = object => buildingLayouts[object.type]?.[buildingLevel(object)-1];
 
 export const castleWalls = [
   box(-15,0,2,29), box(15,0,2,29), box(0,-14.5,30,2),
@@ -115,7 +120,11 @@ function localBoxes(object) {
     case 'farm': return farmColliders[buildingLevel(object)-1];
     case 'market': return marketColliders[buildingLevel(object)-1];
     case 'church':
-    case 'chapel': return sanctuaryLayout(object).colliders;
+    case 'chapel':
+    case 'stable':
+    case 'council':
+    case 'barn':
+    case 'bakery': return buildingLayout(object).colliders;
     case 'abbey': return [box(-8,0,5,15),box(8,0,5,15),box(0,-6,12,5)];
     case 'manor': return [box(0,-2,8,7),box(-6,-1,4,8),box(6,-1,4,8)];
     case 'barracks': {
@@ -143,7 +152,7 @@ export function worldBoxes(object, rectangles = localBoxes(object)) {
 }
 
 export function plotDimensions(object){
-  const {w,d}=sanctuaryLayout(object)??catalogue[object.type];
+  const {w,d}=buildingLayout(object)??catalogue[object.type];
   return {w:object.span??w,d};
 }
 
@@ -201,7 +210,7 @@ export function buildingFoundation(object,seed,territory) {
     cached.x===x&&cached.z===z&&cached.rotation===rotation){
     return cached.foundation;
   }
-  const dimensions=sanctuaryLayout(object)??catalogue[type];
+  const dimensions=buildingLayout(object)??catalogue[type];
   const w=dimensions.w*(type==='watermill'?.72:type==='windmill'?.6:1);
   const d=dimensions.d*(type==='watermill'?.82:type==='windmill'?.6:1);
   const [plot]=worldBoxes(object,[box(0,0,w,d)]);

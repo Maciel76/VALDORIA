@@ -32,21 +32,21 @@ const byCategory = {
     ['tavern','Taverna',310,10,8,'Um ponto de encontro com varanda, placa e balcão.',0,5],
     ['inn','Hospedaria',390,13,9,'Abrigo com quartos e galeria de madeira.',4,6],
     ['smith','Ferraria',270,9,8,'Forja aberta com bigorna, braseiro e bancada.',0,5],
-    ['bakery','Padaria',215,8,7,'Forno de pedra e uma vitrine para o pão do dia.',0,4],
+    ['bakery','Padaria',215,8,7,'Forno de pedra e balcão de pães. As melhorias acrescentam fornos, alas e uma galeria.',0,4],
     ['market','Mercado',290,13,11,'Feira de barracas que se transforma em um grande mercado coberto conforme recebe melhorias.',0,9],
     ['sawmill','Serraria',315,11,9,'Estrutura aberta com serra e pilhas de troncos.',0,6],
     ['windmill','Moinho de vento',420,9,9,'Moinho de pás giratórias, do posto de madeira à torre imperial com seis pás.',0,5],
     ['watermill','Moinho d’água',460,11,10,'Moinho de roda lateral para a margem do rio, com melhorias de comportas e aquedutos.',0,6],
-    ['barn','Celeiro',235,10,8,'Celeiro com grandes portas de madeira e fardos no interior.',0,4],
+    ['barn','Celeiro Real',235,10,8,'Armazena alimentos produzidos no reino. A capacidade dobra a cada nível.',0,4],
     ['farm','Fazenda com pomar',380,18,15,'Uma casa de lavradores com horta e árvores frutíferas. Melhore para ampliar o pomar e instalar irrigação.',4,8]
   ],
   civic: [
     ['chapel','Capela',420,9,12,'Uma nave com torre sineira que evolui até o Santuário Imperial. As melhorias maiores exigem espaço livre.',0,3],
     ['church','Igreja de pedra',720,14,19,'Igreja de rosácea que evolui até a Catedral Imperial. As melhorias maiores exigem espaço livre.',0,7],
     ['abbey','Mosteiro',980,24,19,'Alojamentos em alas de pedra em torno de um claustro aberto.',12,10],
-    ['council','Casa do conselho',590,13,11,'Um salão público com pórtico e estandarte.',0,7],
+    ['council','Casa do Conselho',590,13,11,'Sede da administração, do conselho da aldeia ao palácio imperial.',0,7],
     ['barracks','Quartel da guarda',520,14,11,'Treina tropas no pátio de armas. Cada nível do quartel libera uma unidade.',10,10],
-    ['stable','Estábulo',330,12,8,'Cobertura ampla para cavalos e carroças.',0,5],
+    ['stable','Estábulo',330,12,8,'Cercado com cavalos. As melhorias ampliam a coudelaria e acrescentam arreios, mantos e armaduras.',0,5],
     ['watch','Torre de vigia',300,6,6,'Posto de observação que evolui da madeira até a torre imperial.',0,3]
   ],
   castle: [

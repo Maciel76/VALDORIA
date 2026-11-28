@@ -1,5 +1,5 @@
 import { availableLots,lotBounds,lotRectangle,ownsLotRectangle,usesLots } from './lots.js';
-import { lakeIntake,riverX,riverSurfaceWidth,waterDistance,waterLevel } from './hydrology.js';
+import { lakeIntake,riverX,riverSurfaceWidth,waterDistance,waterLevel,waterShoreline } from './hydrology.js';
 export { inWater,riverX,riverWidth,riverSurfaceWidth,waterLevel,waterDistance,waterSurface } from './hydrology.js';
 
 export const BASE = 180;
@@ -60,19 +60,27 @@ function reliefScale(x,z,territory) {
   return t*t*(3-2*t);
 }
 
+function smoothGrade(amount){
+  const t=Math.min(1,Math.max(0,amount));
+  return t*t*(3-2*t);
+}
+
 export function terrainHeight(x,z,seed,territory) {
-  const distance = waterDistance(x,z,seed);
-  const t = Math.min(1, Math.max(0,(distance+1)/9));
-  const edge = t*t*(3-2*t);
-  const bed = -2.5+.8*Math.min(1,Math.max(0,distance/7))-.9*Math.min(1,Math.max(0,-distance/12));
+  const bank=waterDistance(x,z,seed)-waterShoreline;
+  if(bank<=0){
+    const depth=2.5+.10*Math.sin(x*.24+z*.17);
+    return waterLevel-depth*smoothGrade(-bank/6.1);
+  }
   const relief = reliefScale(x,z,territory);
-  if (relief === 0 && edge === 1) return 0;
+  if(relief===0&&bank>=12)return 0;
 
   const heart = Math.max(0, Math.min(1,(Math.hypot(x * .9,z * .83)-39)/99));
   const rolling = (Math.sin((x + seed % 51) / 33) * 6.8 + Math.cos((z - seed % 37) / 31) * 5.5 +
     Math.sin((x + z) / 19) * 2.2 + Math.cos((z - x) / 62) * 4 + 6) * heart;
   const small = Math.sin(x / 13) * Math.cos(z / 21) * .34;
-  return bed*(1-edge)+(rolling+small)*edge*relief;
+  const inland=(rolling+small)*relief;
+  const shelf=waterLevel+Math.min(1.12,Math.max(.19,(inland-waterLevel)*.36))*smoothGrade(bank/3.2);
+  return shelf+(inland-shelf)*smoothGrade(bank/12);
 }
 
 export function sceneryFade(x,z,edge) {
@@ -104,7 +112,7 @@ export function landHeight(x,z,seed,territory) {
 }
 
 export function sceneryWaterDistance(x,z,seed,edge) {
-  return waterDistance(x,z,seed)-.85+sceneryFade(x,z,edge)*(riverSurfaceWidth(z)+1);
+  return waterDistance(x,z,seed)-waterShoreline+sceneryFade(x,z,edge)*(riverSurfaceWidth(z)+1);
 }
 
 export function visibleTerrainHeight(x,z,seed,territory) {

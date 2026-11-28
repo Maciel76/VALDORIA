@@ -5,19 +5,20 @@ import { Box3, BoxGeometry, Color, Group, Matrix4, Mesh, PerspectiveCamera, Rayc
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { catalogue, terrainPaving } from '../src/core/catalog.js';
-import { riverBridgeDeck,sluiceAngle,sluiceBottom,sluiceLeafHeight,sluicePlane } from '../src/core/water-structures.js';
-import { buildingLevel, buildingStyle, buildingUpgrade } from '../src/core/building-levels.js';
+import { riverBridgeDeck,sluiceAngle,sluiceBottom,sluiceLeafHeight,sluicePierTransform,sluicePlane } from '../src/core/water-structures.js';
+import { buildingLevel, buildingStyle, buildingUpgrade, buildingYield } from '../src/core/building-levels.js';
 import { completeTraining, countTroops, trainTroop, troopTypes } from '../src/core/army.js';
 import { findMission, missionProgress, missionStats, missionStatus } from '../src/core/missions.js';
 import { fortificationLevel,isVillageGate,isVillageWall,villageWallId } from '../src/core/fortifications.js';
 import { lakeGateId,villageGatePositions,villagePerimeterBounds,villageWallSections,waterGates,worldObjects } from '../src/world/perimeter.js';
-import { buildingFoundation, checkPlacement, containsPoint, footprint, foundationSlopeTarget, getLineCandidate, landscapeObstacles, linePositions, objectHeight, sidewalkTread, snapPlacement, supportHeight } from '../src/core/geometry.js';
+import { buildingFoundation, checkPlacement, collidersOverlap, containsPoint, footprint, foundationSlopeTarget, getLineCandidate, landscapeObstacles, linePositions, objectHeight, sidewalkTread, snapPlacement, supportHeight, worldBoxes } from '../src/core/geometry.js';
 import { collectTax, economy, edit, emptyKingdom, expansionCost, starterKingdom, upgradeStarter, validatedKingdom } from '../src/core/kingdom.js';
 import { buildingEconomy,defaultEconomyRules,setEconomyRules,validatedEconomyRules } from '../src/core/economy-rules.js';
 import { makeKingdom } from '../src/world/demo.js';
-import { lakeCenter,lakeChannels } from '../src/world/hydrology.js';
+import { lakeCenter,lakeChannels,riverWidth,waterShoreline } from '../src/world/hydrology.js';
 import { BAND, BASE, bounds, expansionBounds, expansionOptions, inWater, landHeight, landscapeCell, riverX, terrainHeight, visibleTerrainHeight, waterLevel } from '../src/world/terrain-data.js';
 import { Terrain } from '../src/world/terrain-render.js';
+import { lotAt } from '../src/world/lots.js';
 import { drapePaving, makeFoundationSlope, sidewalkStepMaterial, steppedSidewalkGeometry } from '../src/world/foundation-slope.js';
 import { makeRouteGraph, route } from '../src/world/traffic.js';
 import { blockedAt, CollisionGrid, supportHeightWrapper, WalkSurfaces } from '../src/world/walk.js';
@@ -25,6 +26,8 @@ import { wireAdvancedCastle,wireStockade } from '../src/models/stockade.js';
 import { fitHousing } from '../src/models/housing.js';
 import { readFortificationKit } from '../src/models/fortifications.js';
 import { animateModel, tracks } from '../src/models/animation.js';
+import { addStableHorseShadows } from '../src/models/citizens.js';
+import { barnCapacity, foodStorage } from '../src/core/food-storage.js';
 import { road } from '../src/models/props.js';
 import { KingdomCamera } from '../src/world/camera.js';
 
@@ -452,6 +455,15 @@ test('a comporta abre as duas folhas para fora do vão e volta a fechar',async()
   scene.updateMatrixWorld(true);
   const top=Math.max(...descend.intersectObject(scene,true).map(hit=>hit.point.y));
   assert.ok(Math.abs(top-(sluiceBottom+sluiceLeafHeight))<.01);
+  const masonry=new Box3();
+  for(const node of motion[0].node.parent.children){
+    if(!node.userData.sluiceSwing)masonry.union(new Box3().setFromObject(node));
+  }
+  for(const leafTop of [top,11]){
+    const {scale,offset}=sluicePierTransform(leafTop,{bottom:masonry.min.y,height:masonry.max.y-masonry.min.y});
+    assert.ok(scale>1&&masonry.max.y*scale+offset>=leafTop+1.19);
+    assert.ok(Math.abs(masonry.min.y*scale+offset-masonry.min.y)<.0001);
+  }
 });
 
 test('o lago é alimentado pelo rio e devolve água pelo canal de saída',()=>{
@@ -464,6 +476,26 @@ test('o lago é alimentado pelo rio e devolve água pelo canal de saída',()=>{
     for(const [x,z] of [entrance[0],exit.at(-1)])assert.equal(x,riverX(z,seed));
     assert.ok(terrainHeight(lakeCenter.x,lakeCenter.z,seed)<waterLevel);
   }
+});
+
+test('o leito do rio sobe até a superfície e a água guarda a profundidade para o render',()=>{
+  const {seed,territory}=emptyKingdom(),z=64,x=riverX(z,seed),width=riverWidth(z)*.47+waterShoreline;
+  for(const side of [-1,1]){
+    const bank=x+side*width;
+    assert.ok(terrainHeight(x,z,seed,territory)<waterLevel-2.2);
+    assert.ok(terrainHeight(bank-side,z,seed,territory)>waterLevel-.25);
+    assert.ok(Math.abs(terrainHeight(bank,z,seed,territory)-waterLevel)<.001);
+    assert.ok(terrainHeight(bank+side*2,z,seed,territory)>waterLevel);
+  }
+  const terrain=new Terrain(new Scene(),seed,territory);
+  const {position,waterShape}=terrain.root.getObjectByName('Rio, canais e lago').geometry.attributes;
+  assert.equal(position.count,waterShape.count);
+  let shoreline=0,deep=0;
+  for(let i=0;i<waterShape.count;i++){
+    if(waterShape.getY(i)===0&&waterShape.getX(i)<.1)shoreline++;
+    if(waterShape.getX(i)>2.2)deep++;
+  }
+  assert.ok(shoreline>0&&deep>0);
 });
 
 test('comportas substituem o muro sobre a água e guardam o estado aberto ou fechado',()=>{
@@ -486,6 +518,36 @@ test('comportas substituem o muro sobre a água e guardam o estado aberto ou fec
   edit(state,{kind:'undo',change:closed.undo});
   assert.equal(intake().open,true);
   assert.equal(edit(state,{kind:'gate',id:'comporta-h-0-0'}).error,'Comporta indisponível.');
+});
+
+test('travessias da muralha ganham torres niveladas dos dois lados sem ocupar a abertura',()=>{
+  const legacy=emptyKingdom(),lots=starterKingdom(1);
+  assert.equal(edit(legacy,{kind:'buy-village-wall'}).error,undefined);
+  lots.gold=100_000;
+  for(let x=2;x<=7;x++)for(const z of [-2,-1,0,1]){
+    assert.equal(edit(lots,{kind:'expand',direction:`${x},${z}`}).error,undefined);
+  }
+  for(const state of [legacy,lots]){
+    assert.equal(edit(state,{kind:'upgrade-walls',id:villageWallId}).error,undefined);
+    const sections=villageWallSections(state);
+    const crossings=sections.filter(section=>section.type==='waterGate');
+    const towers=sections.filter(section=>section.id.startsWith('per-wall-river-tower-'));
+    assert.ok(crossings.length>=2);
+    if(state===lots)assert.ok(crossings.some(gate=>gate.rotation===1));
+    assert.equal(towers.length,crossings.length*2);
+    for(const gate of crossings){
+      const bankTowers=towers.filter(tower=>gate.rotation?tower.x===gate.x:tower.z===gate.z);
+      const axis=gate.rotation?'z':'x';
+      const offset=(gate.span+catalogue.squareTower.w)/2;
+      for(const side of [-1,1]){
+        const tower=bankTowers.find(candidate=>Math.abs(candidate[axis]-gate[axis]-side*offset)<.001);
+        assert.ok(tower);
+        assert.equal(tower.wallLevel,gate.wallLevel);
+        assert.ok(!inWater(tower.x,tower.z,state.seed));
+        assert.ok(!collidersOverlap(worldBoxes(tower),worldBoxes({...gate,open:true})));
+      }
+    }
+  }
 });
 
 test('castelo de nível 1 preserva passagem, escada, rotação e estado do portão ao salvar',()=>{
@@ -582,7 +644,7 @@ test('uma muralha cerca todo o território, com quatro esquinas e três acessos'
   const entrances=state.objects.filter(isVillageGate);
   assert.equal(state.objects.filter(isVillageWall).length,1);
   assert.equal(entrances.length,3);
-  assert.equal(villageWallSections(state).filter(object=>object.type==='squareTower').length,4);
+  assert.equal(villageWallSections(state).filter(object=>['nw','ne','sw','se'].some(corner=>object.id===`per-wall-${corner}`)).length,4);
   assert.ok(villageWallSections(state).every(section=>!state.objects.some(object=>object.id===section.id)));
 
   const {west,east,north,south}=villagePerimeterBounds(state.territory);
@@ -842,6 +904,71 @@ test('o novo reino começa apenas com castelo e paliçada e avança por lotes vi
   assert.deepEqual(state,before);
 });
 
+test('comprar e desfazer um lote preserva o terreno e atualiza a vegetação e as opções locais',()=>{
+  const state=starterKingdom(1);
+  state.territory={lots:['0,2','0,3']};
+  state.objects=state.objects.map(object=>isVillageGate(object)?{...object,...villageGatePositions(state.territory)[object.id]}:object);
+  const terrain=new Terrain(new Scene(),state.seed,state.territory,true), {root,current,groundKey}=terrain;
+  const changed=terrain.vegetation.get('0,1'), untouched=terrain.vegetation.get('1,1');
+  const plant=changed.visible.find(point=>lotAt(point.x,point.z)==='0,4');
+  const distantMesh=untouched.container.children[0];
+  assert.ok(plant&&distantMesh);
+  terrain.showLots(state.territory,expansionOptions(state.territory));
+  const marker=terrain.lotPreview.outlines.get('-3,-2');
+  const editLot=edit(state,{kind:'expand',direction:'0,4'});
+  assert.equal(editLot.error,undefined);
+  assert.equal(terrain.update(state.seed,state.territory,true),true);
+  terrain.showLots(state.territory,expansionOptions(state.territory));
+  assert.equal(terrain.root,root);
+  assert.equal(terrain.current,current);
+  assert.equal(terrain.groundKey,groundKey);
+  assert.equal(untouched.container.children[0],distantMesh);
+  assert.ok(!changed.visible.includes(plant));
+  assert.ok(!terrain.isSolid(plant.x,plant.z,0));
+  assert.equal(terrain.lotPreview.outlines.get('-3,-2'),marker);
+  assert.ok(!terrain.lotPreview.outlines.has('0,4')&&terrain.lotPreview.outlines.has('0,5'));
+  edit(state,{kind:'undo',change:editLot.undo});
+  terrain.update(state.seed,state.territory,true);
+  assert.ok(changed.visible.includes(plant));
+  assert.equal(terrain.root,root);
+});
+
+test('a muralha de lotes tem torres nos cantos e a cada cinco lotes retos e evolui junto',()=>{
+  const state=starterKingdom(1);
+  state.gold=10_000;
+  const towers=()=>villageWallSections(state).filter(section=>section.type==='squareTower');
+  const at=(x,z)=>towers().find(tower=>tower.x===x&&tower.z===z);
+  assert.equal(towers().length,4);
+  for(const x of [-24,24])for(const z of [-24,24])assert.ok(at(x,z));
+  for(const lot of ['-2,-3','-2,-4','-2,-5'])assert.equal(edit(state,{kind:'expand',direction:lot}).error,undefined);
+  assert.equal(towers().length,7);
+  assert.ok(at(-24,-60)&&at(-12,-60)&&at(-12,-24));
+  assert.ok(!at(-24,-24));
+  assert.ok(at(-24,0));
+  assert.equal(new Set(towers().map(tower=>tower.id)).size,towers().length);
+  assert.equal(edit(state,{kind:'upgrade-walls',id:villageWallId}).error,undefined);
+  assert.ok(towers().every(tower=>tower.wallLevel===2));
+  assert.equal(state.objects.filter(object=>object.type==='squareTower').length,0);
+  assert.equal(validatedKingdom(state).objects.find(isVillageGate).wallLevel,1);
+});
+
+test('o portão substitui torres vizinhas e inicia a contagem de cinco lotes do seu trecho',()=>{
+  const state=starterKingdom(1);
+  state.gold=100_000;
+  const towers=()=>villageWallSections(state).filter(section=>section.type==='squareTower');
+  const {undo}=edit(state,{kind:'expand',direction:'0,2'});
+  assert.equal(state.objects.find(isVillageGate).z,36);
+  assert.ok(!towers().some(tower=>tower.z===36));
+  assert.ok(towers().some(tower=>tower.x===0&&tower.z===24));
+  assert.ok(towers().some(tower=>tower.x===12&&tower.z===24));
+  edit(state,{kind:'undo',change:undo});
+  assert.equal(towers().length,4);
+
+  for(let x=0;x>=-7;x--)assert.equal(edit(state,{kind:'expand',direction:`${x},2`}).error,undefined);
+  const south=towers().filter(tower=>tower.z===36).map(tower=>tower.x).sort((a,b)=>a-b);
+  assert.deepEqual(south,[-84,-54]);
+});
+
 test('cada construção habitável soma sua lotação, inclusive em salvamentos antigos',()=>{
   const capacities={hut:3,peasant:5,timber:8,terrace:12,noble:10,manor:16,inn:4,farm:4,
     abbey:12,barracks:10,stockade:12,keep:30,smith:0,watch:0};
@@ -861,7 +988,7 @@ test('melhorias cobram ouro, aumentam população e preservam o nível em cópia
   const state=stateWith(house,piece('dirt',4,4));
   assert.equal(buildingLevel(house),1);
   assert.equal(validatedKingdom({...state,objects:[{...house,level:11}]}),null);
-  assert.equal(buildingUpgrade(piece('bakery',0,0,0,'bakery',{level:5})),null);
+  assert.equal(buildingUpgrade(piece('tavern',0,0,0,'tavern',{level:5})),null);
   assert.match(edit(state,{kind:'upgrade-building',id:'dirt'}).error,/não tem melhorias/);
   const first=edit(state,{kind:'upgrade-building',id:'hut'});
   assert.equal(state.gold,4950);
@@ -1131,6 +1258,217 @@ test('capelas e igrejas crescem até o nível 10 e preservam terreno e salvament
     assert.deepEqual(foundation.plot,footprint(axial));
     assert.equal(buildingUpgrade(state.objects[0]),null);
   }
+});
+
+test('a padaria tem dez modelos, chaminés animáveis e cresce dentro da área de cada nível',async()=>{
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const state=stateWith(piece('bakery',0,0,0,'bakery',{level:1}));
+  state.gold=30000;
+  let previousHeight=0;
+  for(let level=1;level<=10;level++){
+    const object=state.objects[0];
+    assert.equal(buildingLevel(object),level);
+    assert.equal(buildingYield(object).jobs,3+level);
+    assert.equal(validatedKingdom(structuredClone(state)).objects[0].level,level);
+    const {w,d}=footprint(object);
+    const model=await readFile(new URL(`../src/assets/bakery-nivel-${level}.glb`,import.meta.url));
+    const {scene}=await loader.parseAsync(Uint8Array.from(model).buffer,'');
+    const {min,max}=new Box3().setFromObject(scene,true);
+    assert.ok(max.y>previousHeight);
+    previousHeight=max.y;
+    assert.ok(min.x>=-w/2&&max.x<=w/2&&min.z>=-d/2&&max.z<=d/2);
+    assert.equal(scene.children.filter(node=>node.userData.bakeryFlue).length,level>=7?3:1);
+    if(level<10)assert.equal(edit(state,{kind:'upgrade-building',id:'bakery'}).error,undefined);
+  }
+  assert.equal(buildingStyle(state.objects[0]),'Padaria Imperial');
+  assert.equal(buildingUpgrade(state.objects[0]),null);
+  assert.deepEqual(footprint({...state.objects[0],rotation:1}),{x:0,z:0,w:13,d:16});
+});
+
+test('a ampliação da padaria recusa espaço indisponível sem cobrar ouro',()=>{
+  const bakery=piece('bakery',176,0,0,'bakery',{level:5});
+  const state=stateWith(bakery);
+  const action={kind:'upgrade-building',id:'bakery'};
+  assert.match(edit(state,action).error,/10 × 8 m.*Fora do território/);
+  assert.equal(state.gold,5000);
+  assert.equal(state.objects[0],bakery);
+  state.objects=[{...bakery,x:0},piece('hut',7,0)];
+  assert.match(edit(state,action).error,/10 × 8 m.*ocupada/);
+  assert.equal(state.gold,5000);
+});
+
+test('os cavalos animados mantêm posição e sombra sob a cobertura nos dez estábulos',async()=>{
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const state=stateWith(piece('stable',0,0,0,'stable',{level:1}));
+  state.gold=30000;
+  let previousHeight=0;
+  for(let level=1;level<=10;level++){
+    const object=state.objects[0];
+    const {w,d}=footprint(object);
+    const file=await readFile(new URL(`../src/assets/stable-nivel-${level}.glb`,import.meta.url));
+    const {scene,animations}=await loader.parseAsync(Uint8Array.from(file).buffer,'');
+    const bounds=new Box3().setFromObject(scene,true);
+    assert.ok(bounds.max.y>previousHeight);
+    previousHeight=bounds.max.y;
+    assert.ok(bounds.min.x>=-w/2&&bounds.max.x<=w/2&&bounds.min.z>=-d/2&&bounds.max.z<=d/2);
+    const horses=scene.children.filter(node=>node.userData.stableHorse!==undefined);
+    const canopy=new Box3();
+    scene.traverse(node=>{if(node.userData.stableCanopy)canopy.expandByObject(node,true);});
+    assert.equal(horses.length,level<=5?2:level<10?3:4);
+    assert.equal(animations.length,1);
+    assert.equal(animations[0].name,'AN_Cavalo_Patio');
+    assert.equal(animations[0].tracks.length,horses.length*6);
+    scene.animations=animations;
+    const [motion]=tracks(scene,0);
+    assert.equal(motion.kind,'stable-horses');
+    const rotations=horse=>{
+      const values=[];
+      horse.traverse(node=>values.push(...node.quaternion.toArray()));
+      return values;
+    };
+    const start=horses.map(horse=>({origin:horse.position.toArray(),angles:rotations(horse)}));
+    for(const horse of horses){
+      const bounds=new Box3().setFromObject(horse,true);
+      assert.ok(bounds.min.x>=-w/2+.45&&bounds.max.x<=w/2-.45&&bounds.max.z<=d/2-.45);
+      assert.ok(bounds.min.y>=.085&&bounds.min.y<=.115);
+      assert.ok(horse.position.z>0);
+      assert.ok(bounds.min.x>=canopy.min.x&&bounds.max.x<=canopy.max.x&&
+        bounds.min.z>=canopy.min.z&&bounds.max.z<=canopy.max.z&&bounds.max.y<canopy.min.y);
+    }
+    for(const time of [1.5,3,5.75,7,8.3,9]){
+      animateModel([motion],time,0,false,false);
+      scene.updateMatrixWorld(true);
+      for(const [i,horse] of horses.entries()){
+        assert.deepEqual(horse.position.toArray(),start[i].origin);
+        const bounds=new Box3().setFromObject(horse,true);
+        assert.ok(bounds.min.y>=.065&&bounds.max.y<canopy.min.y);
+        assert.ok(bounds.min.z>=canopy.min.z&&bounds.max.z<=canopy.max.z);
+      }
+    }
+    animateModel([motion],5.75,0,false,false);
+    for(const [i,horse] of horses.entries())assert.notDeepEqual(rotations(horse),start[i].angles);
+    animateModel([motion],5.75,0,false,true);
+    for(const [i,horse] of horses.entries()){
+      assert.ok(rotations(horse).every((value,k)=>Math.abs(value-start[i].angles[k])<.0001));
+      addStableHorseShadows(horse);
+      const shadows=horse.children.filter(node=>node.material?.transparent);
+      assert.equal(shadows.length,5);
+      assert.ok(shadows.every(node=>!node.castShadow&&node.position.y>0));
+    }
+    assert.ok(worldBoxes(object).some(box=>box.w>=5.4&&box.d>=2.65&&box.z<0));
+    assert.equal(validatedKingdom(structuredClone(state)).objects[0].level,level);
+    if(level<10)assert.equal(edit(state,{kind:'upgrade-building',id:'stable'}).error,undefined);
+  }
+  assert.deepEqual(footprint({...state.objects[0],rotation:1}),{x:0,z:0,w:15,d:20});
+  assert.equal(buildingUpgrade(state.objects[0]),null);
+});
+
+test('a expansão do estábulo verifica o espaço antes de cobrar ouro',()=>{
+  const stable=piece('stable',174,0,0,'stable',{level:5});
+  const state=stateWith(stable);
+  const action={kind:'upgrade-building',id:'stable'};
+  assert.match(edit(state,action).error,/14 × 10 m.*Fora do território/);
+  assert.equal(state.gold,5000);
+  state.objects=[{...stable,x:0},piece('hut',9,0)];
+  assert.match(edit(state,action).error,/14 × 10 m.*ocupada/);
+  assert.equal(state.gold,5000);
+});
+
+test('a Casa do Conselho tem dez GLBs com atlas, colisores e modelos de distância',async()=>{
+  const state=stateWith(piece('council',0,0));
+  state.gold=30000;
+  const budgets=[8000,8000,8000,15000,15000,15000,25000,25000,25000,40000];
+  for(let level=1;level<=10;level++){
+    const object=state.objects[0];
+    const {w,d}=footprint(object);
+    const asset=await readFile(new URL(`../src/assets/council_house_level_${String(level).padStart(2,'0')}.glb`,import.meta.url));
+    assert.equal(asset.toString('ascii',0,4),'glTF');
+    const gltf=JSON.parse(asset.toString('utf8',20,20+asset.readUInt32LE(12)));
+    const near=gltf.nodes.filter(node=>node.extras?.councilNear);
+    const far=gltf.nodes.filter(node=>node.extras?.councilFar);
+    const triangles=nodes=>nodes.reduce((total,node)=>total+gltf.meshes[node.mesh].primitives
+      .reduce((n,primitive)=>n+gltf.accessors[primitive.indices].count/3,0),0);
+    const detail=triangles(gltf.nodes.filter(node=>node.mesh!==undefined&&!node.extras?.councilFar));
+    assert.ok(detail<=budgets[level-1]);
+    assert.ok(triangles(far)>0&&triangles(far)<triangles(near)*.6);
+    assert.ok(gltf.materials.some(mat=>mat.name.startsWith('M_Council_Masonry')&&mat.pbrMetallicRoughness.baseColorTexture));
+    assert.ok(gltf.nodes.some(node=>node.extras?.councilBanner));
+    assert.ok(gltf.nodes.some(node=>node.extras?.councilLight));
+    assert.equal(gltf.nodes.some(node=>node.extras?.councilFountain),level>=5);
+    assert.equal(gltf.nodes.some(node=>node.extras?.councilClock),[4,5,9,10].includes(level));
+    for(const box of worldBoxes(object)){
+      assert.ok(Math.abs(box.x)+box.w/2<=w/2&&Math.abs(box.z)+box.d/2<=d/2);
+    }
+    assert.equal(buildingLevel(object),level);
+    assert.ok(validatedKingdom(structuredClone(state)));
+    if(level<10)assert.equal(edit(state,{kind:'upgrade-building',id:'council'}).error,undefined);
+  }
+  assert.equal(buildingStyle(state.objects[0]),'Palácio do Conselho Imperial');
+  assert.equal(buildingUpgrade(state.objects[0]),null);
+  assert.deepEqual(footprint({...state.objects[0],rotation:1}),{x:0,z:0,w:24,d:30});
+});
+
+test('o Conselho exige o lote maior antes de cobrar pela ampliação',()=>{
+  const state=stateWith(piece('council',173.5,0,0,'council',{level:5}));
+  const action={kind:'upgrade-building',id:'council'};
+  assert.match(edit(state,action).error,/17 × 14 m.*Fora do território/);
+  assert.equal(state.gold,5000);
+  assert.equal(state.objects[0].level,5);
+});
+
+test('os dez celeiros dobram a capacidade e os modelos cabem nos lotes',async()=>{
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const state=stateWith(piece('barn',0,0));
+  let last=125;
+  for(let level=1;level<=10;level++){
+    const object=state.objects[0];
+    assert.equal(barnCapacity(object),last*2);
+    last=barnCapacity(object);
+    const {w,d}=footprint(object);
+    const file=await readFile(new URL(`../src/assets/barn-nivel-${level}.glb`,import.meta.url));
+    const {scene}=await loader.parseAsync(Uint8Array.from(file).buffer,'');
+    const {min,max}=new Box3().setFromObject(scene,true);
+    assert.ok(min.x>=-w/2&&max.x<=w/2&&min.z>=-d/2&&max.z<=d/2,
+      `Celeiro nível ${level}: ${min.toArray()} / ${max.toArray()}`);
+    assert.ok(min.y>=-.05&&min.y<=.05);
+    if(level<10)assert.equal(edit(state,{kind:'upgrade-building',id:'barn'}).error,undefined);
+  }
+  assert.equal(last,128000);
+  assert.deepEqual(footprint({...state.objects[0],rotation:1}),{x:0,z:0,w:15,d:20});
+  assert.equal(buildingUpgrade(state.objects[0]),null);
+});
+
+test('a produção de alimentos alimenta o estoque, aguarda espaço e sobrevive ao salvamento',()=>{
+  const rules=defaultEconomyRules();
+  rules.buildings.farm=[{...buildingEconomy('farm',1,rules),quantity:280}];
+  rules.buildings.bakery=[{...buildingEconomy('bakery',1,rules),quantity:40}];
+  rules.buildings.sawmill=[{...buildingEconomy('sawmill',1,rules),resource:'wood',quantity:10}];
+  assert.equal(setEconomyRules(rules),true);
+  try {
+    const state=stateWith(piece('farm',-30,0),piece('bakery',25,0),piece('sawmill',42,0));
+    collectTax(state,state.nextTaxAt);
+    assert.deepEqual(foodStorage(state),{capacity:0,stored:0,waiting:320});
+    assert.deepEqual(state.resources,{wood:10});
+    const first=edit(state,{kind:'place',points:[{type:'barn',x:0,z:0,rotation:0}]});
+    assert.equal(first.error,undefined);
+    const id=first.objects[0].id;
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:70});
+    collectTax(state,state.nextTaxAt);
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:390});
+    const upgrade=edit(state,{kind:'upgrade-building',id});
+    assert.equal(upgrade.error,undefined);
+    assert.deepEqual(foodStorage(state),{capacity:500,stored:500,waiting:140});
+    const second=edit(state,{kind:'place',points:[{type:'barn',x:0,z:12,rotation:0}]});
+    assert.equal(second.error,undefined);
+    assert.deepEqual(foodStorage(state),{capacity:750,stored:640,waiting:0});
+    assert.equal(edit(state,{kind:'remove',id}).error,undefined);
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:390});
+    assert.deepEqual(validatedKingdom(structuredClone(state)),state);
+    assert.deepEqual(state.resources,{wood:20,food:250});
+    const legacy=validatedKingdom({...state,foodPending:undefined,resources:{food:600}});
+    assert.deepEqual(foodStorage(legacy),{capacity:250,stored:250,waiting:350});
+    assert.equal(validatedKingdom({...state,foodPending:-1}),null);
+  }finally{setEconomyRules(defaultEconomyRules());}
 });
 
 test('a ampliação de uma igreja respeita construções existentes, limites e a prévia de movimento',()=>{

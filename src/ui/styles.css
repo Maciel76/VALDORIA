@@ -566,3 +566,4 @@ input:not([type=checkbox]),select {
   *,*::before,*::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
+.food-storage meter { width: 100%; height: 1rem; accent-color: #877143; }

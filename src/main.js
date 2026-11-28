@@ -82,6 +82,7 @@ function updateHUD() {
   hud.state(active(),editor.history.length,camera?.mode==='walk'?camera.position:camera?.orbit.target,guest?.kingdom);
   hud.tax(active());
   if(hud.territoryOpen)hud.updateTerritory(state,territoryDirection);
+  if(hud.foodStorageOpen)hud.updateFoodStorage(active());
 }
 
 function missionNotice() {
@@ -418,6 +419,9 @@ async function action(which,value) {
     case 'gate': firstGate(); break;
     case 'clear-selection': editor.select(null); break;
     case 'production': hud.showProduction(active()); break;
+    case 'food-storage':
+      if(editor.selected?.type==='barn')hud.showFoodStorage(active(),editor.selected);
+      break;
     case 'settings': hud.showSettings(active(),slot,saves.account,saves.online,saves.conflicted); break;
     case 'help': hud.showHelp(); break;
     case 'time': hud.showTime(active().time); break;
@@ -447,16 +451,26 @@ async function action(which,value) {
     case 'expand': {
       if(guest||!hud.territoryOpen||value!==territoryDirection)return;
       const strip=expansionBounds(state.territory,value);
+      if(!strip)return;
+      const lots=usesLots(state.territory);
       const cost=expansionCost(state,value);
-      if(strip&&editor.apply({kind:'expand',direction:value})){
+      if(lots)territoryDirection=null;
+      if(!editor.apply({kind:'expand',direction:value})){
+        if(lots)territoryDirection=value;
+        break;
+      }
+      if(lots){
+        view?.showPurchasedLot(strip);
+        hud.focusLotPicker();
+      }else{
         hud.popup.close();
         cameraMode('orbit');
         view?.showPurchasedExpansion(strip);
-        editor.select(editor.selection?.id);
-        editor.updatePreview();
-        const area=usesLots(state.territory)?`Lote de ${LOT_SIZE} × ${LOT_SIZE} m liberado`:`Faixa de ${BAND} m liberada`;
-        hud.notify(`${area} por ${cost.toLocaleString('pt-BR')} ouro.`);
       }
+      if(editor.selection)editor.select(editor.selection.id);
+      editor.updatePreview();
+      const area=lots?`Lote de ${LOT_SIZE} × ${LOT_SIZE} m liberado`:`Faixa de ${BAND} m liberada`;
+      hud.notify(`${area} por ${cost.toLocaleString('pt-BR')} ouro.`);
       break;
     }
     case 'map': await navigate(guest ? '/mapa.html?reino='+encodeURIComponent(guest.kingdom.id) : '/mapa.html'); break;
@@ -574,7 +588,7 @@ if(view){
   });
   view.onFrame=t=>{
     if(editor.selection)hud.positionSelection(view.projectSelection());
-    if(t-lastMini>.7){
+    if(!hud.territoryOpen&&t-lastMini>.7){
       lastMini=t;
       const camera=view.navigation;
       drawMinimap(root.querySelector('#minimap'),active(),camera.mode==='walk'?camera.position:camera.orbit.target);
@@ -619,7 +633,7 @@ document.addEventListener('visibilitychange',()=>{
 setInterval(()=>{
   if(document.hidden||root.dataset.ready!=='true'||guest)return;
   const taxed=collectTax(state), trained=completeTraining(state);
-  if(taxed){updateHUD();audio.harvest();}
+  if(taxed){updateHUD();audio.harvest();if(view)view.bellAt=view.clock;}
   else hud.tax(state);
   if(taxed||trained)saves.save(state);
   if(hud.armyOpen){

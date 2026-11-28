@@ -1,24 +1,33 @@
-import { Box3 } from 'three';
+import { Box3, Group, LOD, PointLight } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { catalogue } from '../core/catalog.js';
 import { sluiceBottom,sluiceHinge,sluiceLeafHeight,sluicePlane } from '../core/water-structures.js';
 import { buildingLevel, canLevel, isHousing } from '../core/building-levels.js';
 import { fortificationLevel,fortificationRole } from '../core/fortifications.js';
-import { group,optimize,cloneModel,materials,cube,animated } from './kit.js';
+import { group,optimize,cloneModel,materials,cube,ball,animated } from './kit.js';
 import { structure } from './architecture.js';
 import { prop } from './props.js';
 import { stockadeFallback,wireAdvancedCastle,wireStockade } from './stockade.js';
 import { castleWithFortifications,readFortificationKit } from './fortifications.js';
-import { displayWagon,registerCitizenModels } from './citizens.js';
+import { addStableHorseShadows,displayWagon,registerCitizenModels } from './citizens.js';
 import { fitHousing } from './housing.js';
 
 const templates=new Map();
 const fortificationKits=new Map();
 const wallHeights=new WeakMap();
 const assetLoads=new Map();
+const councilMaterials=new Map();
 const assetSources=import.meta.glob('../assets/*.glb',{query:'?url',import:'default',eager:true});
 const landmarkNames={church:'igreja',chapel:'capela',seal:'selo',stockade:'castelo-nivel-1',hinge:'dobradica-palicada',citizens:'moradores-e-carroca',waterGate:'comporta-do-lago'};
+
+function tagSluicePiers(parent){
+  const fixed=parent.children.filter(node=>!node.userData.motion);
+  const piers=group(parent,'Pilares da comporta');
+  for(const node of fixed)piers.add(node);
+  const bounds=new Box3().setFromObject(piers);
+  piers.userData.sluicePiers={bottom:bounds.min.y,height:bounds.max.y-bounds.min.y};
+}
 
 export function modelSource(id) {
   const item=catalogue[id];
@@ -37,7 +46,9 @@ export function modelSource(id) {
   }else if (id==='stockade') stockadeFallback(root);
   else if (['housing','trade','civic','castle','walls'].includes(item.category)) structure(root,id);
   else prop(root,id);
-  return optimize(root);
+  const model=optimize(root);
+  if(id==='waterGate')tagSluicePiers(model);
+  return model;
 }
 function baseModelKey(object) {
   const role=fortificationRole(object);
@@ -49,7 +60,7 @@ function modelVariant(object) {
   const level=buildingLevel(object);
   const shared=isHousing(object.type)&&object.type!=='noble'&&(level>1||object.type==='hut');
   const family=shared?'moradia':object.type;
-  const name=`${family}-nivel-${level}`;
+  const name=object.type==='council'?`council_house_level_${String(level).padStart(2,'0')}`:`${family}-nivel-${level}`;
   return assetSources[`../assets/${name}.glb`] ? name : null;
 }
 
@@ -102,12 +113,27 @@ function loadAsset(id) {
   const url=assetSources[`../assets/${name}.glb`];
   const load=(async()=>{
       const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-      const {scene}=await loader.loadAsync(url);
-      const sluiceWings=new Set();
+      const {scene,animations}=await loader.loadAsync(url);
+      const council=id.startsWith('council_house_level_');
+      const horseClip=animations.find(clip=>clip.name==='AN_Cavalo_Patio');
+      if(horseClip)scene.animations=[horseClip];
+      const sluiceWings=new Map();
+      const bakeryFlues=[];
+      const councilLanterns=[];
       scene.traverse(object=>{
+        if(object.userData.bakeryFlue)bakeryFlues.push(object);
+        if(council){
+          const {councilBanner,councilClock,councilBell,councilFountain,councilLight,councilLantern}=object.userData;
+          if(councilBanner)object.userData.wave={horizontal:false};
+          if(councilClock)object.userData.motion={kind:'mill',axis:'z',speed:councilClock};
+          if(councilBell)object.userData.motion={kind:'council-bell'};
+          if(councilFountain)object.userData.motion={kind:'fountain'};
+          if(councilLight)object.userData.motion={kind:'council-light'};
+          if(councilLantern)councilLanterns.push(object);
+        }
         const sign=object.userData.sluiceSwing;
         if(id==='waterGate'&&(sign===-1||sign===1)){
-          sluiceWings.add(sign);
+          sluiceWings.set(sign,object);
           object.userData.motion={kind:'gate',gate:'sluice-wing',sign};
         }
         if(object.userData.farmRotor)object.userData.motion={kind:'mill',axis:'z',speed:-.87};
@@ -126,8 +152,44 @@ function loadAsset(id) {
         if(id==='seal')object.material=object.material.name.startsWith('Aro')?materials.stone:
           object.material.name.startsWith('Campo')?materials.darkStone:materials.gold;
         else object.material=materials[object.material.name] || object.material;
+        if(council&&object.material.name.startsWith('M_Council_')){
+          const name=object.material.name;
+          if(councilMaterials.has(name))object.material=councilMaterials.get(name);
+          else councilMaterials.set(name,object.material);
+        }
+        if(object.userData.councilLight){
+          object.material.emissive.set('#f5ad58');
+          object.material.emissiveIntensity=.75;
+          object.castShadow=false;
+          object.visible=false;
+        }
       });
-      if(id==='waterGate'&&sluiceWings.size!==2)throw new Error('Comporta sem as duas folhas laterais.');
+      for(const lantern of councilLanterns)lantern.add(new PointLight(0xffb15a,14,8,2));
+      if(council){
+        const detail=new Group(),simplified=new Group(),lod=new LOD();
+        for(const child of [...scene.children]){
+          (child.userData.councilFar?simplified:detail).add(child);
+        }
+        if(!simplified.children.length)throw new Error('Modelo distante do conselho indisponível.');
+        lod.addLevel(detail,0);
+        lod.addLevel(simplified,80+Number(id.slice(-2))*5,.10);
+        simplified.visible=false;
+        scene.add(lod);
+      }
+      for(const horse of scene.children){
+        if(horse.userData.stableHorse!==undefined){
+          horse.userData.dynamic=Boolean(horseClip);
+          addStableHorseShadows(horse);
+        }
+      }
+      for(const flue of bakeryFlues){
+        for(let i=0;i<3;i++)ball(animated(flue,'fumaça','smoke',{phase:i/3}),'smoke',0,0,0,.23,.28,.20,1);
+      }
+      if(id==='waterGate'){
+        const left=sluiceWings.get(-1),right=sluiceWings.get(1);
+        if(!left||left.parent!==right?.parent)throw new Error('Comporta sem as duas folhas laterais.');
+        tagSluicePiers(left.parent);
+      }
       if(id==='citizens'){
         registerCitizenModels(scene);
         const wagon=displayWagon();
@@ -177,7 +239,7 @@ export async function loadBuildingUpgrade(object){
   if(object.type==='stockade'&&buildingLevel(object)===2)return templates.has('stockade')&&fortificationKits.has(2);
   const variant=modelVariant(object);
   return variant?templates.has(variant):!isHousing(object.type)&&
-    !['stockade','watch','farm','market','watermill','windmill','chapel','church','barracks'].includes(object.type);
+    !['stockade','watch','farm','market','watermill','windmill','chapel','church','barracks','bakery','stable','council','barn'].includes(object.type);
 }
 
 export async function loadFortificationKit(level){

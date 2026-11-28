@@ -3,6 +3,7 @@ import {
 } from './economy-rules.js';
 import { catalogue } from './catalog.js';
 import { hasTraining, validatedArmy } from './army.js';
+import { storeFood } from './food-storage.js';
 import { buildingUpgrade, canLevel } from './building-levels.js';
 import { castleTypes, checkPlacement, collidersOverlap, containsPoint, buildingImprovementObstructed, fixedRotation, footprint,
   foundationSlopeError, gates, hasFoundation, INITIAL_HOME_LIMIT, ownsPlot, plotDimensions, residentialCount, worldBoxes } from './geometry.js';
@@ -87,11 +88,13 @@ export function collectTax(state,now=Date.now()) {
   const {income,production}=economy(state);
   state.gold=clampGold(state.gold+income);
   if(production){
-    state.resources??={};
     for(const [id,amount] of Object.entries(production)){
+      if(id==='food')continue;
+      state.resources??={};
       state.resources[id]=Math.min(MAX_STOCK,(state.resources[id]??0)+amount);
     }
   }
+  storeFood(state,production?.food);
   return true;
 }
 
@@ -110,6 +113,7 @@ export function edit(state, action, player) {
     state.objects = state.objects.flatMap(object => removed.has(object.id) ?
       replacements.has(object.id) ? [replacements.get(object.id)] : [] : [object]);
     state.objects.push(...add.filter(object=>!removed.has(object.id)));
+    if(remove.some(object=>object.type==='barn')||add.some(object=>object.type==='barn'))storeFood(state);
     state.gold = clampGold(state.gold+gold);
     if (direction||lot) {
       if(lot)state.territory={lots:change>0?[...state.territory.lots,lot]:state.territory.lots.filter(id=>id!==lot)};
@@ -214,8 +218,9 @@ export function edit(state, action, player) {
       if(!upgrade)return fail('Esta construção já atingiu o nível máximo ou não tem melhorias.');
       if(state.gold<upgrade.cost)return fail('Moedas insuficientes.');
       const castleSpread=object.type==='stockade'&&upgrade.level>=3;
-      const layoutChange={farm:'da fazenda',market:'do mercado',chapel:'da capela',church:'da igreja'}[object.type];
-      if(object.type==='chapel'||object.type==='church'){
+      const layoutChange={farm:'da fazenda',market:'do mercado',chapel:'da capela',church:'da igreja',
+        bakery:'da padaria',stable:'do estábulo',council:'do conselho',barn:'do celeiro'}[object.type];
+      if(layoutChange){
         const before=plotDimensions(object),after=plotDimensions(upgrade.object);
         if(before.w!==after.w||before.d!==after.d){
           const reason=checkPlacement(state,upgrade.object,{ignore:object.id});
@@ -311,7 +316,10 @@ export function validatedKingdom(value) {
     const object={id,type,x,z,rotation,...(gates.has(type)?{open}:{}),
       ...(wallLevel===undefined?{}:{wallLevel}),...(level===undefined?{}:{level}),...(landscaped?{landscaped}:{})};
     const expandedSanctuary=(type==='chapel'||type==='church')&&level>=6;
-    if((expandedSanctuary||lots&&!isFixedFortification(object))&&!ownsPlot(value.territory,footprint(object)))return null;
+    if((expandedSanctuary||lots&&!isFixedFortification(object))&&!ownsPlot(value.territory,footprint(object))){
+      // Earlier economy settings could unlock these buildings on their original plots.
+      if(!['bakery','stable','council','barn'].includes(type)||level<6||!ownsPlot(value.territory,footprint({...object,level:1})))return null;
+    }
     objects.push(object);
   }
   if(lots&&!value.territory.lots.length&&residentialCount(objects)>INITIAL_HOME_LIMIT)return null;
@@ -337,8 +345,9 @@ export function validatedKingdom(value) {
   const army=value.army===undefined?undefined:validatedArmy(value.army,objects);
   if(army===null)return null;
   const resources=value.resources===undefined?undefined:validatedResources(value.resources);
-  if(resources===null)return null;
-  return {
+  const pending=value.foodPending===undefined?0:value.foodPending;
+  if(resources===null||!Number.isSafeInteger(pending)||pending<0)return null;
+  const kingdom={
     version:1, seed:value.seed, name:value.name.trim(), gold:value.gold, nextTaxAt:value.nextTaxAt,
     time:value.time, sound:value.sound, quality:value.quality,
     territory:lots?{lots:[...value.territory.lots]}:Object.fromEntries(directions.map(direction=>[direction,value.territory[direction]])),
@@ -346,7 +355,10 @@ export function validatedKingdom(value) {
     ...(army?{army}:{}),
     ...(closed?.length?{closedWaterGates:[...closed]}:{}),
     ...(resources===undefined?{}:{resources}),
+    ...(pending?{foodPending:pending}:{}),
     ...(value.starterPerimeter===true?{starterPerimeter:true}:{})
   };
+  storeFood(kingdom);
+  return kingdom;
 }
 

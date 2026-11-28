@@ -152,20 +152,48 @@ function plantRegion(container,plants,seed,territory,detailSeed,removedLandscape
   container.updateMatrixWorld(true);
   return {visible,obstacleMeshes};
 }
-const waterMaterial = new THREE.MeshStandardMaterial({color:'#508e91',roughness:.37,metalness:.13,
-  transparent:true,opacity:.94,side:THREE.DoubleSide});
+const waterMaterial = new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.29,metalness:.08,
+  transparent:true,depthWrite:false,side:THREE.DoubleSide});
 const streamClock={value:0};
 waterMaterial.onBeforeCompile=shader=>{
   shader.uniforms.streamClock=streamClock;
-  shader.vertexShader='varying vec3 streamPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-    '#include <begin_vertex>\nstreamPosition=(modelMatrix*vec4(position,1.)).xyz;');
-  shader.fragmentShader='varying vec3 streamPosition; uniform float streamClock;\n'+shader.fragmentShader.replace('#include <color_fragment>',
-    '#include <color_fragment>\nfloat wave=sin(streamPosition.z*.56+.72*sin(streamPosition.x*.42+streamPosition.z*.19)-streamClock*.7);\nfloat wind=sin(streamPosition.x*.59-streamPosition.z*.27+.7*sin(streamPosition.z*.31)+streamClock*.38);\ndiffuseColor.rgb *= .98+.037*wave+.026*wind;');
+  shader.uniforms.shallowWater={value:new THREE.Color('#7db69d')};
+  shader.uniforms.deepWater={value:new THREE.Color('#286b75')};
+  shader.uniforms.waterGlint={value:new THREE.Color('#c2e0d3')};
+  const varyings='varying vec3 streamPosition; varying vec2 streamShape; uniform float streamClock;\n';
+  shader.vertexShader='attribute vec2 waterShape;\n'+varyings+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    streamShape=waterShape;
+    float openWater=smoothstep(.25,1.7,waterShape.y);
+    transformed.y+=sin(position.z*.81+position.x*.35-streamClock*1.3)*.023*openWater;
+    streamPosition=(modelMatrix*vec4(transformed,1.0)).xyz;
+  `);
+  shader.fragmentShader=`${varyings}uniform vec3 shallowWater, deepWater, waterGlint;\n`+shader.fragmentShader
+    .replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec2 point=streamPosition.xz;
+      float along=point.y*1.38-.9*streamClock+.74*sin(point.x*.69+point.y*.21);
+      float crossWave=point.x*1.24-point.y*.88+streamClock*.68;
+      float depthBlend=smoothstep(.07,2.35,streamShape.x);
+      float fresnel=pow(1.0-clamp(normalize(cameraPosition-streamPosition).y,0.0,1.0),3.0);
+      float streak=pow(max(0.0,sin(along)),7.0)*(.45+.55*sin(crossWave*.49));
+      float shoreline=(1.0-smoothstep(.10,.63,streamShape.y))
+        *smoothstep(.35,.95,sin(point.x*.93+point.y*.65+sin(along)*.64));
+      vec3 tint=mix(shallowWater,deepWater,depthBlend);
+      diffuseColor.rgb=mix(tint*(.97+.042*sin(along)+.028*sin(crossWave)),waterGlint,
+        .22*fresnel+.14*streak+.29*shoreline);
+      diffuseColor.a=mix(.55,.94,depthBlend)+.04*fresnel;
+    `)
+    .replace('#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      vec3 ripple=vec3(.058*cos(crossWave)+.021*sin(along),0.0,.071*cos(along)-.039*cos(crossWave));
+      normal=normalize(normal+mat3(viewMatrix)*ripple);
+    `);
 };
 // Clip the water plane to the same shoreline used by terrain and movement.
-function waterways(scene,edge,seed) {
+function waterways(scene,edge,seed,territory) {
   const minZ=edge.minZ-sceneryBands*BAND,maxZ=edge.maxZ+sceneryBands*BAND;
-  const positions=[];
+  const positions=[],shapes=[];
   const row=z=>Array.from({length:78},(_,i)=>{
     const x=24+i*2;
     return {x,z,d:sceneryWaterDistance(x,z,seed,edge)};
@@ -177,10 +205,14 @@ function waterways(scene,edge,seed) {
       if(from.d<=0)polygon.push(from);
       if((from.d<=0)===(to.d<=0))continue;
       const t=from.d/(from.d-to.d);
-      polygon.push({x:from.x+(to.x-from.x)*t,z:from.z+(to.z-from.z)*t});
+      polygon.push({x:from.x+(to.x-from.x)*t,z:from.z+(to.z-from.z)*t,d:0});
     }
     for(let i=1;i+1<polygon.length;i++){
-      for(const p of [polygon[0],polygon[i],polygon[i+1]])positions.push(p.x,waterLevel,p.z);
+      for(const p of [polygon[0],polygon[i],polygon[i+1]]){
+        positions.push(p.x,waterLevel,p.z);
+        p.depth??=Math.max(0,waterLevel-sceneryHeight(p.x,p.z,seed,territory,edge));
+        shapes.push(p.depth,-p.d);
+      }
     }
   };
   let previous=row(minZ);
@@ -196,6 +228,7 @@ function waterways(scene,edge,seed) {
   }
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('waterShape',new THREE.Float32BufferAttribute(shapes,2));
   geometry.computeVertexNormals();
   const water=new THREE.Mesh(geometry,waterMaterial);
   water.name='Rio, canais e lago';
@@ -265,11 +298,33 @@ export class Terrain {
       }
       return changedCells.size>0;
     }
+    const compact=usesLots(territory);
+    if(compact&&this.ownedLots&&this.waterSeed===seed){
+      const next=new Set(territory.lots), changedRegions=new Set();
+      for(const id of [...this.ownedLots,...next]){
+        if(this.ownedLots.has(id)===next.has(id))continue;
+        const {minX,minZ}=lotRectangle(id);
+        changedRegions.add(`${Math.floor(minX/BAND)},${Math.floor(minZ/BAND)}`);
+      }
+      for(const cell of changedRegions){
+        const region=this.vegetation.get(cell);
+        if(!region)continue;
+        const plants=region.plants.filter(point=>!ownsLot(territory,lotAt(point.x,point.z)));
+        Object.assign(region,plantRegion(region.container,plants,seed,territory,region.detailSeed,null,false));
+      }
+      this.key=key;
+      this.ownedLots=next;
+      this.removedLandscape=removedLandscape;
+      return changedRegions.size>0;
+    }
     this.key=key;
+    this.groundKey=key;
+    this.ownedLots=compact?new Set(territory.lots):null;
     this.removedLandscape=removedLandscape;
     const removed=new Set(removedLandscape);
     if(this.root){
       this.showExpansion(null);
+      this.showPurchasedLot(null);
       this.showClearing(null);
       this.showLots(null);
       this.root.traverse(node=>{
@@ -280,7 +335,7 @@ export class Terrain {
       this.root.removeFromParent();
     }
     const root=this.root=group(this.scene,'terreno');
-    const compact=usesLots(territory),edge=terrainBounds(territory);
+    const edge=terrainBounds(territory);
     const {minX,maxX,minZ,maxZ}=edge;
     this.vegetation=new Map();
     // Group vegetation by region for frustum culling and walking collision lookup.
@@ -292,14 +347,15 @@ export class Terrain {
         const detailSeed=seed+cx*11273+cz*41481;
         let plants=owned?ownedLandscapeCell(cx,cz,seed,edge).filter(p=>!enclosed||
           !onVillagePerimeter(p.x,p.z,territory,p.collider+2.4)):landscapeCell(cx,cz,seed).filter(p=>
-          compact?!ownsLot(territory,lotAt(p.x,p.z)):vegetationAtEdge(p,edge));
+          compact||vegetationAtEdge(p,edge));
         if(distant){
           const rng=random(detailSeed);
           plants=plants.filter(p=>rng()>sceneryFade(p.x,p.z,edge));
         }
         if(plants.length){
           const container=group(root);
-          const region=plantRegion(container,plants,seed,territory,detailSeed,removed,owned,distant?edge:null);
+          const standing=compact?plants.filter(p=>!ownsLot(territory,lotAt(p.x,p.z))):plants;
+          const region=plantRegion(container,standing,seed,territory,detailSeed,removed,owned,distant?edge:null);
           if(owned||(compact&&!distant))this.vegetation.set(cx+','+cz,{...region,container,plants,detailSeed,owned});
         }
       }
@@ -322,7 +378,7 @@ export class Terrain {
     const skirt=new THREE.Mesh(new THREE.PlaneGeometry(12000,12000),plain);
     skirt.rotation.x=-Math.PI/2;skirt.position.y=terrainBaseLevel;skirt.receiveShadow=true;
     root.add(skirt);
-    waterways(root,edge,seed);
+    waterways(root,edge,seed,territory);
     this.current=lakeCurrent(root,seed);
     moveCurrent(this.current,0);
     this.border=outline(edge,seed,territory,'#f9dc97',.76);
@@ -337,18 +393,29 @@ export class Terrain {
     this.showArea('expansion',edge,territory,purchased?'#b7ff9b':'#ffd578',purchased?.17:.33);
   }
 
+  showPurchasedLot(edge,territory) {
+    this.showArea('purchasedLot',edge,territory,'#b7ff9b',.22);
+  }
+
   showLots(territory,ids=[]){
     if(this.lotPreview?.territory===territory)return;
-    if(this.lotPreview){
-      const {container}=this.lotPreview;
-      for(const line of container.children){line.geometry.dispose();line.material.dispose();}
-      container.removeFromParent();
-      this.lotPreview=null;
+    if(!this.lotPreview){
+      if(!territory)return;
+      this.lotPreview={container:group(this.root),outlines:new Map()};
     }
-    if(!territory)return;
-    const container=group(this.root);
-    for(const id of ids)container.add(outline(lotRectangle(id),this.waterSeed,territory,'#fff0b8',.70));
-    this.lotPreview={territory,container};
+    const {container,outlines}=this.lotPreview;
+    const available=new Set(territory?ids:[]);
+    for(const [id,line] of outlines){
+      if(available.has(id))continue;
+      line.geometry.dispose();line.material.dispose();line.removeFromParent();outlines.delete(id);
+    }
+    if(!territory){container.removeFromParent();this.lotPreview=null;return;}
+    for(const id of ids){
+      if(outlines.has(id))continue;
+      const line=outline(lotRectangle(id),this.waterSeed,territory,'#fff0b8',.70);
+      outlines.set(id,line);container.add(line);
+    }
+    this.lotPreview.territory=territory;
   }
 
   showClearing(edge,territory,confirmed=false) {
@@ -421,7 +488,6 @@ export class Terrain {
   animate(seconds) {
     streamClock.value=seconds;
     if(this.current.mesh.visible)moveCurrent(this.current,seconds);
-    waterMaterial.roughness=.37+Math.sin(seconds*.76+this.waterSeed)*.032;
 
   }
 }

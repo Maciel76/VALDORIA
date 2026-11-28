@@ -166,13 +166,30 @@ def offline(browser, address):
     picker.select_option("0,2")
     action(page, "expand", "#panel").click()
     expect(page.locator("#gold")).to_have_text("880")
+    expect(page.locator("#panel")).to_be_visible()
+    expect(picker).to_have_value("")
+    expect(action(page, "expand", "#panel")).to_be_disabled()
+    expect(picker.locator('option[value="0,2"]')).to_have_count(0)
+    available = page.locator("#panel").bounding_box()["y"]
+    scale = max(72 / (1060 - 24), 84 / (available - 24))
+    page.mouse.click(530 + 6 / scale, available / 2 + 36 / scale)
+    expect(picker).to_have_value("0,3")
+    expect(action(page, "expand", "#panel")).to_contain_text("730 ouro")
+    action(page, "expand", "#panel").click()
+    expect(page.locator("#gold")).to_have_text("150")
+    expect(page.locator("#panel")).to_be_visible()
+    picker.select_option("0,4")
+    expect(action(page, "expand", "#panel")).to_be_disabled()
+    expect(page.locator(".territory-balance")).to_contain_text("Saldo insuficiente")
+    page.keyboard.press("Escape")
+    expect(page.locator("#panel")).not_to_be_visible()
     page.wait_for_function(f"""async () => {{
         const realm=await ({READ_SAVED})('own');
-        return realm?.territory.lots.includes('0,2')&&realm.objects.some(object=>object.id==='per-4'&&object.z===36);
+        return realm?.territory.lots.includes('0,3')&&realm.objects.some(object=>object.id==='per-4'&&object.z===48);
     }}""")
     page.reload(wait_until="networkidle")
     page.locator("#app[data-ready=true]").wait_for(timeout=45000)
-    assert stored(page, "own")["territory"]["lots"] == ["0,2"]
+    assert stored(page, "own")["territory"]["lots"] == ["0,2", "0,3"]
 
     # Exercise saved realms that predate the parcel layout through their normal entry points.
     legacy = {**starter, "gold": 5000, "territory": dict.fromkeys(("north", "east", "south", "west"), 0),

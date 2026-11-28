@@ -59,6 +59,17 @@ function groundShadow(root,x,z) {
   return shade;
 }
 
+export function addStableHorseShadows(horse) {
+  const body=groundShadow(horse,.72,1.33);
+  body.name='Sombra do cavalo';
+  body.position.y=.008;
+  for(const x of [-.25,.25])for(const z of [-.71,.71]){
+    const hoof=groundShadow(horse,.24,.30);
+    hoof.name='Sombra do casco';
+    hoof.position.set(x,.012,z);
+  }
+}
+
 export function createCitizenModel(type) {
   const horse=['horse','wagon','rider'].includes(type);
   const actor=rig(horse?'horse':type);

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { catalogue,terrainPaving } from '../core/catalog.js';
-import { sluiceBottom,sluiceLeafHeight } from '../core/water-structures.js';
+import { sluiceBottom,sluiceLeafHeight,sluicePierTransform } from '../core/water-structures.js';
 import { fortificationRole,isVillageWall,villageWallId } from '../core/fortifications.js';
 import { buildingLevel } from '../core/building-levels.js';
 import { lakeGateId,villageWallSections,worldObjects } from './perimeter.js';
 import { angleOf, buildingFoundation, footprint, gradedLandHeight, hasFoundation, objectHeight, plotDimensions } from '../core/geometry.js';
 import { BAND,bounds,expansionBounds,landHeight,terrainHeight,inWater,waterLevel } from './terrain-data.js';
-import { availableLots,lotAt,LOT_SIZE,usesLots } from './lots.js';
+import { availableLots,lotAt,LOT_SIZE,ownsLot,usesLots } from './lots.js';
 import { Terrain,turf,turfColorAt } from './terrain-render.js';
 import { Atmosphere } from './atmosphere.js';
 import { KingdomCamera } from './camera.js';
@@ -35,6 +35,18 @@ const lineValid=new THREE.LineBasicMaterial({color:'#a6ec9a',transparent:true,op
 const lineInvalid=lineValid.clone();lineInvalid.color.set('#f37a63');
 const lineSelect=lineValid.clone();lineSelect.color.set('#e8bc66');
 const pavingTransform=({x,z,rotation})=>new THREE.Matrix4().makeRotationY(angleOf(rotation)).setPosition(x,.04,z);
+
+function gradingLots(territory,{x,z,w,d},padding){
+  if(!usesLots(territory))return '';
+  const width=w/2+padding,depth=d/2+padding;
+  let layout='';
+  for(let col=Math.floor((x-width)/LOT_SIZE);col<=Math.floor((x+width)/LOT_SIZE);col++){
+    for(let row=Math.floor((z-depth)/LOT_SIZE);row<=Math.floor((z+depth)/LOT_SIZE);row++){
+      layout+=ownsLot(territory,`${col},${row}`)?'1':'0';
+    }
+  }
+  return layout;
+}
 
 function addFoundation(model,material=turf) {
   const mesh=new THREE.Mesh(foundationGeometry,material);
@@ -130,7 +142,10 @@ export class WorldView {
       object.type==='stockade'&&buildingLevel(object)===10?object.rotation:null);
   }
   showTerritory(direction,panel) {
-    clearTimeout(this.expansionTimer);
+    if(!panel||!this.territoryPreview){
+      clearTimeout(this.expansionTimer);
+      this.terrain?.showPurchasedLot(null);
+    }
     this.territoryPreview=panel?{direction,panel}:null;
     this.hud.visible=this.preview.visible=!panel;
     this.navigation.orbit.enabled=!panel&&this.navigation.mode!=='walk';
@@ -140,6 +155,12 @@ export class WorldView {
     this.terrain.border.visible=Boolean(panel)&&!lots;
     this.terrain.showLots(panel&&lots?territory:null,lots?availableLots(territory):[]);
     this.terrain.showExpansion(panel?expansionBounds(territory,direction):null,territory);
+    if(!panel)this.refreshTraffic();
+  }
+  showPurchasedLot(strip){
+    clearTimeout(this.expansionTimer);
+    this.terrain.showPurchasedLot(strip,this.state.territory);
+    this.expansionTimer=setTimeout(()=>this.terrain.showPurchasedLot(null),1800);
   }
   showPurchasedExpansion(strip) {
     this.showTerritory(null,null);
@@ -503,7 +524,8 @@ export class WorldView {
     else terrainChanged=this.terrain.update(state.seed,state.territory,enclosed,state.removedLandscape);
     if(this.terrain.key!==previousTerrain&&this.territoryPreview){
       const {direction,panel}=this.territoryPreview;
-      this.showTerritory(direction,panel);
+      const options=usesLots(state.territory)?availableLots(state.territory):null;
+      this.showTerritory(options&&!options.includes(direction)?null:direction,panel);
     }
     this.atmosphere.set(state.time);
     this.atmosphere.setFocus(this.navigation.orbit.target);
@@ -550,9 +572,10 @@ export class WorldView {
         model.userData.uid=object.span===undefined||object.type==='waterGate'?object.id:villageWallId;
         this.root.add(model);
         entry={model,source:template(object),modelKey:modelKey(object),staticMeshes:staticMeshes(model),motion:tracks(model,object.x*.29+object.z*.37+object.id.length),birth:!this.reduced&&newSet.has(object.id)?this.clock??0:null};
+        if(object.type==='waterGate')entry.piers=model.getObjectByName('Pilares da comporta');
         if(hasFoundation(object))entry.foundation=addFoundation(model);
         this.drawables.set(object.id,entry);
-        animateModel(entry.motion,this.clock||0,0,object.open,this.reduced,true);
+        animateModel(entry.motion,this.clock||0,0,object.open,this.reduced,true,state.time==='night',this.bellAt);
       }
       const foundation=buildingFoundation(object,state.seed,state.territory);
       const y=foundation?.base??objectHeight(object,state.objects,state.seed,state.territory);
@@ -560,18 +583,26 @@ export class WorldView {
       entry.model.position.set(object.x,y,object.z);
       entry.model.rotation.y=angleOf(object.rotation);
       if(object.span!==undefined)entry.model.scale.x=object.span/catalogue[object.type].w;
+      let pierScale;
       if(object.type==='waterGate'){
-        const top=(object.wallBase??y)+fortificationWallHeight(object.wallLevel);
-        const scale=Math.max(.2,(top-y-sluiceBottom)/sluiceLeafHeight);
+        const leafTop=(object.wallBase??y)+fortificationWallHeight(object.wallLevel)-y;
+        const scale=Math.max(.2,(leafTop-sluiceBottom)/sluiceLeafHeight);
         for(const wing of entry.motion){
           if(wing.gate!=='sluice-wing')continue;
           wing.node.scale.y=scale;
           wing.node.position.y=wing.origin.y+sluiceBottom*(1-scale);
         }
+        if(entry.piers){
+          const {scale,offset}=sluicePierTransform(leafTop,entry.piers.userData.sluicePiers);
+          entry.piers.scale.y=pierScale=scale;
+          entry.piers.position.y=offset;
+          entry.piers.updateMatrix();
+        }
       }
       entry.y=y;entry.open=object.open;
-      const layout=[object.id,entry.modelKey,object.x,y,object.z,object.rotation,object.span,foundation?.bottom,foundation?state.seed:''].join(',');
-      const slopeLayout=object.landscaped&&foundation?.visible?layout+'/'+this.terrain.key:null;
+      const layout=[object.id,entry.modelKey,object.x,y,object.z,object.rotation,object.span,pierScale,foundation?.bottom,foundation?state.seed:''].join(',');
+      const slopeLayout=object.landscaped&&foundation?.visible?
+        layout+'/'+this.terrain.groundKey+'/'+gradingLots(state.territory,foundation.plot,foundation.run+1):null;
       if(entry.slopeLayout!==slopeLayout){
         if(entry.slope){entry.slope.removeFromParent();entry.slope.geometry.dispose();}
         entry.slope=slopeLayout?makeFoundationSlope(foundation,state):null;
@@ -592,8 +623,18 @@ export class WorldView {
     this.batchRoads();
     this.batchBuildings();
     if(this.moving)this.positionMovePreview();
-    if(refreshRoutes)this.traffic.update(state,false,this.reduced,terrainChanged);
+    if(refreshRoutes){
+      this.routesPending=true;
+      this.routeTerrainChanged ||= terrainChanged;
+      if(!this.territoryPreview)this.refreshTraffic();
+    }
     this.renderer.shadowMap.needsUpdate=true;
+  }
+  refreshTraffic(){
+    if(!this.routesPending)return;
+    this.traffic.update(this.state,false,this.reduced,this.routeTerrainChanged);
+    this.routesPending=false;
+    this.routeTerrainChanged=false;
   }
   batchBuildings() {
     const regions=new Map();
@@ -645,8 +686,10 @@ export class WorldView {
       const roads=this.moving&&!this.moving.entry?grouped.filter(road=>road.id!==this.moving.id):grouped;
       const draped=terrainPaving.has(grouped[0].type);
       const slopes=roads.map(o=>draped?this.surfaces.get(o.x,o.z).filter(object=>object.landscaped):[]);
-      const how=roads.map((o,i)=>[o.x,o.z,o.rotation,...slopes[i].map(s=>[s.id,s.x,s.z,s.rotation].join(','))].join(','))
-        .join('|')+'/'+this.terrain.key;
+      const how=roads.map((o,i)=>[o.x,o.z,o.rotation,
+        slopes[i].length?gradingLots(this.state.territory,footprint(o),1):'',
+        ...slopes[i].map(s=>[s.id,s.x,s.z,s.rotation].join(','))].join(','))
+        .join('|')+'/'+this.terrain.groundKey;
       const saved=this.roadBatches.get(id);
       if(saved?.key===how)continue;
       if(saved){dispose(saved);this.roadBatches.delete(id);}
@@ -714,7 +757,9 @@ export class WorldView {
     let finished=false;
     for(const entry of this.drawables.values()){
       const distance=entry.model.position.distanceToSquared(camera.position);
-      if(distance<32000||entry.modelKey==='waterGate')animateModel(entry.motion,t,dt,entry.open,this.reduced);
+      if(distance<32000||entry.modelKey==='waterGate'){
+        animateModel(entry.motion,t,dt,entry.open,this.reduced,false,this.state.time==='night',this.bellAt);
+      }
       if(entry.stage){
         const progress=this.reduced?1:Math.min(1,(t-entry.birth)/.82);
         const reveal=progress<.24?.12*progress/.24:progress<.67?.12+.49*(progress-.24)/.43:.61+.39*(progress-.67)/.33;

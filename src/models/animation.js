@@ -1,4 +1,4 @@
-import { MathUtils, Object3D } from 'three';
+import { AnimationMixer, MathUtils, Object3D } from 'three';
 import { sluiceAngle } from '../core/water-structures.js';
 
 const streamlet=new Object3D();
@@ -20,6 +20,12 @@ function animateCascade(node,time,seed){
 
 export function tracks(model,seed) {
   const list=[];
+  const clip=model.animations.find(clip=>clip.name==='AN_Cavalo_Patio');
+  if(clip){
+    const mixer=new AnimationMixer(model);
+    mixer.clipAction(clip).play();
+    list.push({node:model,kind:'stable-horses',mixer,duration:clip.duration,seed});
+  }
   model.traverse(node=>{
     if (node.userData.wave) list.push({node,kind:'wave',horizontal:node.userData.wave.horizontal,
       emblem:node.parent.getObjectByName('brasao'),base:node.geometry.attributes.position.array.slice(),seed});
@@ -27,7 +33,7 @@ export function tracks(model,seed) {
   });
   return list;
 }
-export function animateModel(list,t,delta,open,reduced,initial=false) {
+export function animateModel(list,t,delta,open,reduced,initial=false,night=false,bellAt=-Infinity) {
   for(const motion of list){
     const {node,kind,seed}=motion;
     if(kind==='gate'){
@@ -72,6 +78,13 @@ export function animateModel(list,t,delta,open,reduced,initial=false) {
         node.position.set(motion.origin.x,motion.origin.y-phase*.51,motion.origin.z+phase*.13);
         node.scale.setScalar(.54+.46*Math.sin(phase*Math.PI));
       }
+    } else if(kind==='council-light') node.visible=night;
+    else if(kind==='council-bell'){
+      const age=t-bellAt;
+      node.rotation.z=motion.rotation.z+(!reduced&&age>=0&&age<3.3?Math.sin(age*9.8)*.30*Math.exp(-age*1.1):0);
+    } else if(kind==='stable-horses'){
+      const time=reduced?0:MathUtils.euclideanModulo(t+seed*.21,motion.duration);
+      if(motion.mixer.time!==time)motion.mixer.setTime(time);
     } else if(kind==='fountain') node.rotation.y=reduced?0:t*.8;
     else if(kind==='hammer') node.rotation.z=reduced?-.35:-.55+Math.sin(t*4+seed)*.75;
   }

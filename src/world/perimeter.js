@@ -2,10 +2,14 @@ import { bounds,directions,terrainHeight } from './terrain-data.js';
 import { lakeIntake,waterDistance } from './hydrology.js';
 import { LOT_SIZE,lotCenter,lotEdges,ownsLot,usesLots } from './lots.js';
 import { fortificationLevel, isVillageWall } from '../core/fortifications.js';
+import { catalogue } from '../core/catalog.js';
 
 const inset=4;
 const cache=new WeakMap();
 const lakeside=new WeakMap();
+const towerSpacing=5*LOT_SIZE;
+const towerWidth=catalogue.squareTower.w;
+const towerRotation={north:2,east:1,south:0,west:3};
 export const lakeGateId='comporta-lago';
 const coord=value=>String(Math.round(value*4)).replace('-','n');
 export const validWaterGateId=id=>typeof id==='string'&&
@@ -83,10 +87,12 @@ export function villageWallSections(state) {
   const {west,east,north,south}=villagePerimeterBounds(state.territory);
   const gates=villageGatePositions(state.territory);
   const sections=[];
+  const bankTowers=[];
+  const nearBankTower=(x,z)=>bankTowers.some(tower=>Math.abs(x-tower.x)<towerWidth&&Math.abs(z-tower.z)<towerWidth);
   const add=(id,type,x,z,rotation,span)=>sections.push({
     id:'per-wall-'+id,type,x,z,rotation,span,wallLevel:level
   });
-  const side=(id,start,end,at,rotation,gate)=>{
+  const side=(id,start,end,at,rotation,gate,facing=rotation)=>{
     const landGate=gate===undefined?[]:[[gate-4,gate+4]];
     const wet=waterRuns(start,end,at,rotation,state.seed).map(([from,to])=>
       [Math.max(start,from-1.85),Math.min(end,to+1.85)]);
@@ -113,7 +119,24 @@ export function villageWallSections(state) {
         sections.push({...waterGate('comporta-'+(rotation?'v':'h')+'-'+coord(at)+'-'+coord((a+b)/2),a,b,at,rotation),wallLevel:level,wallBase});
       }
     }
+    const addBankTower=along=>{
+      const x=rotation?at:along,z=rotation?along:at;
+      if(nearBankTower(x,z)||waterDistance(x,z,state.seed)<0||
+        (gate!==undefined&&Math.abs(along-gate)<(catalogue.cityGate.w+towerWidth)/2))return;
+      bankTowers.push({x,z});
+      add(`river-tower-${coord(x)}-${coord(z)}`,'squareTower',x,z,facing,towerWidth);
+    };
     runs.forEach(([from,to],run)=>{
+      const leftBank=wet.some(([,waterEnd])=>waterEnd===from);
+      const rightBank=wet.some(([waterStart])=>waterStart===to);
+      const length=to-from,half=towerWidth/2;
+      // A narrow strip of land between two openings can serve both with one tower.
+      if(leftBank&&rightBank&&length<towerWidth*2){
+        if(length>=towerWidth)addBankTower((from+to)/2);
+      }else if(length>=half){
+        if(leftBank)addBankTower(from+half);
+        if(rightBank)addBankTower(to-half);
+      }
       const count=Math.ceil((to-from)/4);
       const span=(to-from)/count;
       for(let i=0;i<count;i++){
@@ -125,7 +148,16 @@ export function villageWallSections(state) {
 
   if(lots){
     const gate=gates['per-4'];
+    const gateReplacesTower=(x,z)=>
+      Math.abs(x-gate.x)<(catalogue.cityGate.w+towerWidth)/2+.5 &&
+      Math.abs(z-gate.z)<(catalogue.cityGate.d+towerWidth)/2+.5;
     const borders=new Map();
+    const towerSlots=new Map();
+    const registerTower=(edge,at,vertical,along,start,end)=>{
+      const x=vertical?at:along,z=vertical?along:at,id=`${coord(x)}-${coord(z)}`;
+      if(!towerSlots.has(id))towerSlots.set(id,{x,z,edges:[]});
+      towerSlots.get(id).edges.push({edge,vertical,along,start,end});
+    };
     for(const {side:edge,x,z} of lotEdges(territory)){
       const vertical=edge==='east'||edge==='west';
       const at=(vertical?x+Number(edge==='east'):z+Number(edge==='south'))*LOT_SIZE;
@@ -141,21 +173,45 @@ export function villageWallSections(state) {
         while(cells[i]===last+1)last=cells[i++];
         const start=first*LOT_SIZE,end=(last+1)*LOT_SIZE;
         const entrance=edge==='south'&&at===gate.z&&gate.x>start&&gate.x<end?gate.x:undefined;
-        side(`${id}-${first}`,start,end,at,vertical?1:0,entrance);
+        side(`${id}-${first}`,start,end,at,vertical?1:0,entrance,towerRotation[edge]);
+        registerTower(edge,at,vertical,start,start,end);
+        registerTower(edge,at,vertical,end,start,end);
+        // The gate's towers provide the spacing anchor on both sides of the entrance.
+        const anchor=entrance??start;
+        for(let along=anchor-towerSpacing;along>start;along-=towerSpacing)registerTower(edge,at,vertical,along,start,end);
+        for(let along=anchor+towerSpacing;along<end;along+=towerSpacing)registerTower(edge,at,vertical,along,start,end);
+      }
+    }
+    const occupied=new Set();
+    for(const [id,{x,z,edges}] of towerSlots){
+      if(gateReplacesTower(x,z)||nearBankTower(x,z))continue;
+      let placed=false;
+      // Shift water-side towers along an adjoining wall to keep the channel clear.
+      for(const offset of [0,-3,3,-6,6,-9,9,-12,12]){
+        for(const {edge,vertical,along,start,end} of edges){
+          if(along+offset<start||along+offset>end)continue;
+          const px=x+(vertical?0:offset),pz=z+(vertical?offset:0);
+          const site=`${coord(px)}-${coord(pz)}`;
+          if(occupied.has(site)||waterDistance(px,pz,state.seed)<3.2||gateReplacesTower(px,pz)||nearBankTower(px,pz))continue;
+          add('lot-tower-'+id,'squareTower',px,pz,towerRotation[edge],towerWidth);
+          occupied.add(site);
+          placed=true;
+          break;
+        }
+        if(placed)break;
       }
     }
     cache.set(state,{key,level,seed:state.seed,sections});
     return sections;
   }
 
-  add('nw','squareTower',west,north,2,6);
-  add('ne','squareTower',east,north,1,6);
-  add('sw','squareTower',west,south,3,6);
-  add('se','squareTower',east,south,0,6);
-  side('north',west+3,east-3,north,0);
-  side('south',west+3,east-3,south,0,gates['per-4'].x);
-  side('east',north+3,south-3,east,1,gates['per-5'].z);
-  side('west',north+3,south-3,west,1,gates['per-6'].z);
+  side('north',west+3,east-3,north,0,undefined,towerRotation.north);
+  side('south',west+3,east-3,south,0,gates['per-4'].x,towerRotation.south);
+  side('east',north+3,south-3,east,1,gates['per-5'].z,towerRotation.east);
+  side('west',north+3,south-3,west,1,gates['per-6'].z,towerRotation.west);
+  for(const [id,x,z,rotation] of [['nw',west,north,2],['ne',east,north,1],['sw',west,south,3],['se',east,south,0]]){
+    if(!nearBankTower(x,z))add(id,'squareTower',x,z,rotation,towerWidth);
+  }
   cache.set(state,{key,level,seed:state.seed,sections});
   return sections;
 }

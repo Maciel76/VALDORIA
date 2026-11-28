@@ -2,6 +2,7 @@ export const riverX = (z,seed)=>59+Math.sin(z/62+seed%11*.15)*16+Math.sin(z/22)*
 export const riverWidth = z=>13.1+2*Math.cos(z/33);
 export const riverSurfaceWidth = z=>riverWidth(z)*.54;
 export const waterLevel=-1.05;
+export const waterShoreline=.85;
 
 const inlet=[[null,-126],[74,-120],[89,-109],[103,-96],[116,-82]];
 const outlet=[[121,-37],[109,-27],[96,-12],[86,-3],[null,7]];
@@ -36,4 +37,4 @@ export function waterDistance(x,z,seed){
 }
 
 export const inWater=(x,z,seed)=>waterDistance(x,z,seed)<0;
-export const waterSurface=(x,z,seed)=>waterDistance(x,z,seed)<.85;
+export const waterSurface=(x,z,seed)=>waterDistance(x,z,seed)<waterShoreline;

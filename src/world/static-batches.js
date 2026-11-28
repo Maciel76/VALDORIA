@@ -21,7 +21,7 @@ function geometryFormat(geometry) {
 export function staticMeshes(model) {
   const result=[];
   function visit(node) {
-    if(!node.visible||node.userData.motion||node.userData.wave||node.name==='tecido')return;
+    if(!node.visible||node.isLOD||node.userData.motion||node.userData.wave||node.userData.dynamic||node.name==='tecido')return;
     if(node!==model&&!node.isPointLight){
       node.updateMatrix();
       node.matrixAutoUpdate=false;

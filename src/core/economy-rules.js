@@ -18,6 +18,7 @@ export const economyFields={
   publicOrderBonus:[0,0,100,.01]
 };
 export const fixedLevelCosts={stockade:450,palisade:36,villageWall:850,cityGate:250};
+const foodProduction={farm:[24,6],bakery:[12,4]};
 export const maxBuildingLevel=type=>Object.hasOwn(fixedLevelCosts,type)?MAX_FORTIFICATION_LEVEL:
   canLevel(type)||catalogue[type]?.purchasable?MAX_ECONOMY_LEVEL:1;
 export const defaultEconomyRules=()=>({
@@ -27,7 +28,8 @@ export const defaultEconomyRules=()=>({
 
 export function defaultBuildingLevels(type){
   const {homes,jobs,price}=catalogue[type];
-  const first={homes,jobs,cost:price,gold:0,resource:'',quantity:0,publicOrder:isDecoration(type)?10:0};
+  const quantity=foodProduction[type]?.[0]??0;
+  const first={homes,jobs,cost:price,gold:0,resource:quantity?'food':'',quantity,publicOrder:isDecoration(type)?10:0};
   return Object.hasOwn(fixedLevelCosts,type)?[first,{...first,cost:fixedLevelCosts[type]}]:[first];
 }
 
@@ -90,7 +92,7 @@ export function buildingEconomy(type,level=1,rules=active){
   const {homes,jobs}=buildingYield({type,level});
   const cost=Object.hasOwn(fixedLevelCosts,type)&&(type!=='stockade'||level===2)?
     defaultFortificationUpgradeCost(type,level-1):defaultBuildingUpgradeCost(type,level);
-  return {...first,homes,jobs,cost};
+  return {...first,homes,jobs,cost,quantity:first.quantity+(foodProduction[type]?.[1]??0)*(level-1)};
 }
 export const constructionCost=type=>buildingEconomy(type).cost;
 export const objectLevel=object=>object.type==='stockade'?buildingLevel(object):object.level??object.wallLevel??1;

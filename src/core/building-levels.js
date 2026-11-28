@@ -54,7 +54,24 @@ const barracksStyles=[
   'Fortim dos besteiros','Academia do arco','Quartel da guarda real','Fortaleza dos instrutores',
   'Academia da Coroa','Academia Imperial',
 ];
-const detailedStyles={watch:watchStyles,farm:farmStyles,noble:nobleStyles,market:marketStyles,
+const bakeryStyles=[
+  'Padaria','Forno da vila','Padaria do toldo','Padaria de cantaria','Casa dos pães',
+  'Padaria dos dois fornos','Galeria dos padeiros','Padaria da guilda','Padaria da Coroa','Padaria Imperial',
+];
+const stableStyles=[
+  'Estábulo','Estábulo do cercado','Estábulo de enxaimel','Coudelaria de cantaria','Estábulo da guarda',
+  'Coudelaria das alas','Estábulo dos cavaleiros','Coudelaria da guilda','Coudelaria da Coroa','Estábulo Imperial',
+];
+const councilStyles=[
+  'Conselho da Aldeia','Sede Comunitária','Câmara da Vila','Conselho Municipal','Paço Municipal',
+  'Grande Câmara do Conselho','Conselho da Nobreza','Palácio do Alto Conselho','Conselho Real',
+  'Palácio do Conselho Imperial',
+];
+const barnStyles=[
+  'Celeiro Real','Celeiro com telheiro','Celeiro do sótão','Celeiro de cantaria','Armazém das duas docas',
+  'Celeiro dos silos','Depósito da guarda','Armazém das colheitas','Celeiro da Coroa','Celeiro Real Imperial',
+];
+const detailedStyles={watch:watchStyles,farm:farmStyles,noble:nobleStyles,market:marketStyles,bakery:bakeryStyles,stable:stableStyles,council:councilStyles,barn:barnStyles,
   watermill:watermillStyles,windmill:windmillStyles,chapel:chapelStyles,church:churchStyles,barracks:barracksStyles};
 export const isHousing = type => catalogue[type]?.category==='housing';
 export const maxBuildingLevel = type => type==='stockade'||Object.hasOwn(detailedStyles,type)||isHousing(type)?10:MAX_BUILDING_LEVEL;
@@ -68,7 +85,7 @@ export function buildingStyle(object) {
   const styles=detailedStyles[object.type]??(isHousing(object.type)?housingStyles:null);
   if(!styles)return null;
   const level=buildingLevel(object);
-  return level===1?catalogue[object.type].name:styles[level-1];
+  return level===1&&object.type!=='council'?catalogue[object.type].name:styles[level-1];
 }
 
 export function buildingYield(object) {
