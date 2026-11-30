@@ -1,22 +1,24 @@
 import {
-  buildingEconomy,constructionCost,economyRules,MAX_STOCK,maxBuildingLevel,objectLevel,validatedResources
+  buildingEconomy,constructionCost,economyRules,MAX_STOCK,maxBuildingLevel,objectLevel,validatedResources,
+  ORDER_BALANCE_BASE
 } from './economy-rules.js';
 import { catalogue } from './catalog.js';
 import { hasTraining, validatedArmy } from './army.js';
-import { storeFood } from './food-storage.js';
+import { adjustPopulationForFood,foodCycle,foodStorage,storeFood } from './food-storage.js';
 import { buildingUpgrade, canLevel } from './building-levels.js';
 import { castleTypes, checkPlacement, collidersOverlap, containsPoint, buildingImprovementObstructed, fixedRotation, footprint,
-  foundationSlopeError, gates, hasFoundation, INITIAL_HOME_LIMIT, ownsPlot, plotDimensions, residentialCount, worldBoxes } from './geometry.js';
+  foundationSlopeError, gates, getQuickRoadLine, hasFoundation, INITIAL_HOME_LIMIT, ownsPlot, plotDimensions, residentialCount, worldBoxes } from './geometry.js';
 import {
   fortificationRole, fortificationLevel, fortificationUpgrade, isFixedFortification,maxFortificationLevel,
   isPerimeterPiece, isVillageGate, isVillageWall, villageWallId
 } from './fortifications.js';
-import { bounds,directions,expansionOptions,LIMIT,MAX_NATURAL_OBSTACLES,naturalObstacle } from '../world/terrain-data.js';
+import { BAND,BASE,bounds,directions,expansionOptions,LIMIT,MAX_NATURAL_OBSTACLES,naturalObstacle,ownedLandscapeCell } from '../world/terrain-data.js';
 import { usesLots,validLots } from '../world/lots.js';
-import { onVillagePerimeter, validWaterGateId, villageGatePositions, villageWallSections, waterGates } from '../world/perimeter.js';
+import { onVillagePerimeter, validWaterGateId, villageGatePositions, villagePalisadeCount, villageWallSections, waterGates } from '../world/perimeter.js';
 
 export const harvestInterval = () => economyRules().harvestSeconds*1000;
 export const MAX_OBJECTS = 4200;
+export const NATURAL_ORDER_POINTS = 5;
 export const times = ['morning','noon','sunset','night'];
 const clampGold = value => Math.max(0,Math.min(1e9,value));
 export const createId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)),value=>value.toString(16).padStart(2,'0')).join('');
@@ -61,23 +63,71 @@ function makeVillageFortifications(territory,legacy=[]){
   return [wall,...entrances];
 }
 
+const landscapeOrders=new WeakMap();
+function landscapeOrder(state){
+  // Plots and expansion strips are delivered clear of natural obstacles.
+  if(usesLots(state.territory))return 0;
+  const {seed,territory,removedLandscape}=state;
+  const perimeter=state.objects.some(isVillageWall)?directions.map(side=>territory[side]).join(','):null;
+  const cached=landscapeOrders.get(state);
+  if(cached&&cached.seed===seed&&cached.removedLandscape===removedLandscape&&cached.perimeter===perimeter)return cached.points;
+  const edge=bounds(territory),removed=new Set(removedLandscape),radius=BASE/BAND;
+  let standing=0;
+  for(let cz=-radius;cz<radius;cz++){
+    for(let cx=-radius;cx<radius;cx++){
+      for(const {id,x,z,collider} of ownedLandscapeCell(cx,cz,seed,edge)){
+        if(!removed.has(id)&&(perimeter===null||!onVillagePerimeter(x,z,territory,collider+2.4)))standing++;
+      }
+    }
+  }
+  const points=standing*NATURAL_ORDER_POINTS;
+  landscapeOrders.set(state,{seed,removedLandscape,perimeter,points});
+  return points;
+}
+
 export function economy(state,rules=economyRules()) {
-  let homes=0,jobs=0,directGold=0,publicOrder=0;
+  let homes=0,jobs=0,directGold=0,positiveOrder=0n,negativeOrder=0n;
   const production={};
+  const naturalOrder=landscapeOrder(state);
+  const slopeOrder=buildingEconomy('terrainSlope',1,rules).publicOrder;
+  const waterGateOrder=buildingEconomy('waterGate',1,rules).publicOrder;
+  const addOrder=points=>{
+    if(points>0)positiveOrder+=BigInt(points);
+    if(points<0)negativeOrder-=BigInt(points);
+  };
+  addOrder(naturalOrder);
   for(const object of state.objects){
     const rule=buildingEconomy(object.type,objectLevel(object),rules);
     homes+=rule.homes;
     jobs+=rule.jobs;
     directGold+=rule.gold;
-    publicOrder+=rule.publicOrder;
+    addOrder(rule.publicOrder);
+    if(object.landscaped)addOrder(slopeOrder);
     if(rule.resource&&rule.quantity)production[rule.resource]=(production[rule.resource]??0)+rule.quantity;
   }
+  if(waterGateOrder)addOrder(BigInt(waterGates(state).length)*BigInt(waterGateOrder));
+  const publicOrder=positiveOrder-negativeOrder;
+  const housingCapacity=homes;
+  homes=Math.max(0,housingCapacity-(state.residentVacancies??0));
   const filled=Math.min(homes,jobs);
   const {residentGold,jobGold,publicOrderBonus}=rules;
-  const baseIncome=homes*residentGold+filled*jobGold+directGold;
-  const bonusHundredths=Math.floor(publicOrder/100)*Math.round(publicOrderBonus*100);
-  const bonusGold=bonusHundredths?Number(BigInt(baseIncome)*BigInt(bonusHundredths)/10000n):0;
-  return {homes,jobs,filled,income:baseIncome+bonusGold,publicOrder,bonusPercent:bonusHundredths/100,bonusGold,
+  const baseIncome=BigInt(homes*residentGold+filled*jobGold+directGold);
+  const bonusHundredths=(publicOrder>0n?publicOrder/100n:0n)*BigInt(Math.round(publicOrderBonus*100));
+  const bonusGold=baseIncome*bonusHundredths/10000n;
+  const orderScale=BigInt(ORDER_BALANCE_BASE)+(positiveOrder<negativeOrder?positiveOrder:negativeOrder);
+  const orderMagnitude=publicOrder<0n?-publicOrder:publicOrder;
+  const productionMagnitude=(orderMagnitude*1000n+orderScale/2n)/orderScale;
+  const productionTenths=publicOrder<0n?-productionMagnitude:productionMagnitude;
+  const orderFactor=productionTenths>-1000n?1000n+productionTenths:0n;
+  const applyOrder=amount=>(BigInt(amount)*orderFactor+500n)/1000n;
+  const adjustedIncome=applyOrder(baseIncome);
+  for(const resource of Object.keys(production)){
+    production[resource]=Number(applyOrder(production[resource]));
+  }
+  const displayPoints=points=>points<=Number.MAX_SAFE_INTEGER&&points>=Number.MIN_SAFE_INTEGER?Number(points):points;
+  return {homes,housingCapacity,jobs,filled,income:Number(adjustedIncome+bonusGold),orderGold:Number(adjustedIncome-baseIncome),
+    publicOrder:displayPoints(publicOrder),positiveOrder:displayPoints(positiveOrder),negativeOrder:displayPoints(negativeOrder),naturalOrder,
+    productionPercent:Number(productionTenths)/10,bonusPercent:Number(bonusHundredths)/100,bonusGold:Number(bonusGold),
     ...(Object.keys(production).length?{production}:{})};
 }
 
@@ -85,24 +135,57 @@ export function collectTax(state,now=Date.now()) {
   if(now<state.nextTaxAt)return false;
   const interval=harvestInterval();
   state.nextTaxAt+=(Math.floor((now-state.nextTaxAt)/interval)+1)*interval;
-  const {income,production}=economy(state);
+  const rules=economyRules();
+  const {income,production,homes,housingCapacity}=economy(state,rules);
   state.gold=clampGold(state.gold+income);
   if(production){
     for(const [id,amount] of Object.entries(production)){
-      if(id==='food')continue;
+      if(id==='food'||!amount)continue;
       state.resources??={};
       state.resources[id]=Math.min(MAX_STOCK,(state.resources[id]??0)+amount);
     }
   }
-  storeFood(state,production?.food);
+  const potential=production?.food??0;
+  const storage=foodStorage(state);
+  const food=foodCycle(state,homes,potential,rules,storage);
+  storeFood(state,food.produced-food.demand);
+  adjustPopulationForFood(state,housingCapacity,homes,food,potential,rules,storage.capacity);
   return true;
 }
 
-export function expansionCost(state,direction){
-  const rules=economyRules();
-  return usesLots(state.territory)?rules.lotCost+state.territory.lots.length*rules.lotIncrease:
-    rules.stripCost+state.territory[direction]*rules.stripIncrease;
+function palisadePrice(count,level){
+  const unitCost=buildingEconomy('palisade',level).cost;
+  return {count,level,unitCost,cost:count*unitCost};
 }
+
+export function villageWallPrice(state,level=1){
+  return palisadePrice(villagePalisadeCount(state,true),level);
+}
+
+export function kingdomFortificationUpgrade(state,object){
+  if(!object)return null;
+  if(!isVillageWall(object))return fortificationUpgrade(object);
+  const level=fortificationLevel(object)+1;
+  if(level>maxFortificationLevel(object))return null;
+  const price=villageWallPrice(state,level);
+  return {...price,object:{...object,wallLevel:level}};
+}
+
+export function expansionPrice(state,direction){
+  const rules=economyRules();
+  const {territory}=state;
+  const lots=usesLots(territory);
+  const base=lots?rules.lotCost+territory.lots.length*rules.lotIncrease:
+    rules.stripCost+territory[direction]*rules.stripIncrease;
+  const wall=state.objects.find(isVillageWall);
+  if(!wall||!expansionOptions(territory).includes(direction))return {base,wall:null,total:base};
+  const expanded=lots?{lots:[...territory.lots,direction]}:{...territory,[direction]:territory[direction]+1};
+  const count=Math.max(0,villagePalisadeCount({...state,territory:expanded})-villagePalisadeCount(state));
+  const addition=palisadePrice(count,fortificationLevel(wall));
+  return {base,wall:addition,total:base+addition.cost};
+}
+
+export const expansionCost=(state,direction)=>expansionPrice(state,direction).total;
 
 export function edit(state, action, player) {
   const fail = error => ({error});
@@ -128,13 +211,12 @@ export function edit(state, action, player) {
   switch (action.kind) {
     case 'buy-village-wall': {
       if (state.objects.some(isVillageWall)) return fail('A vila já tem uma muralha.');
-      const cost=constructionCost('villageWall');
+      const {cost}=villageWallPrice(state);
       if (state.gold<cost) return fail('Moedas insuficientes.');
       const perimeter=makeVillageFortifications(state.territory);
       if (state.objects.some(isPerimeterPiece)) return fail('O perímetro existente precisa ser atualizado.');
       if (state.objects.length+perimeter.length>MAX_OBJECTS) return fail('Limite de construções atingido.');
-      const proposed={...state,objects:perimeter};
-      const atPerimeter=[...perimeter.filter(isVillageGate),...villageWallSections(proposed)];
+      const atPerimeter=[...perimeter.filter(isVillageGate),...villageWallSections(state,true)];
       if (player&&atPerimeter.some(object=>containsPoint(object,player.x,player.z,.47))) {
         return fail('Afaste-se do limite do território para construir a muralha.');
       }
@@ -143,20 +225,25 @@ export function edit(state, action, player) {
       }
       return apply({add:perimeter,gold:-cost});
     }
-    case 'place': {
-      if (!action.points.length || state.objects.length+action.points.length>MAX_OBJECTS) return fail('Limite de construções atingido.');
-      if (action.points.some(point=>!Object.hasOwn(catalogue,point.type)||!catalogue[point.type].purchasable)) {
+    case 'place':
+    case 'buy-road-line': {
+      const road=action.kind==='buy-road-line'?getQuickRoadLine(state,action.type,action.from,action.to):null;
+      if(road?.reason)return fail(road.reason);
+      const points=road?.points??action.points;
+      if(road&&!points.length)return fail('O traçado já tem estrada.');
+      if (!points.length || state.objects.length+points.length>MAX_OBJECTS) return fail('Limite de construções atingido.');
+      if (points.some(point=>!Object.hasOwn(catalogue,point.type)||!catalogue[point.type].purchasable)) {
         return fail('Peça indisponível na loja.');
       }
-      if (action.points.some(point=>point.type==='villageWall')) return fail('Compre a muralha inteira na loja.');
-      if (action.points.some(point=>point.type==='terrainSlope')) return fail('Escolha a base que vai receber o talude.');
-      const items = [], cost = action.points.reduce((sum,p)=>sum+constructionCost(p.type),0);
+      if (points.some(point=>point.type==='villageWall')) return fail('Compre a muralha inteira na loja.');
+      if (points.some(point=>point.type==='terrainSlope')) return fail('Escolha a base que vai receber o talude.');
+      const items = [], cost = road?.total??points.reduce((sum,p)=>sum+constructionCost(p.type),0);
       if (state.gold<cost) return fail('Moedas insuficientes.');
-      for (const point of action.points) {
+      for (const point of points) {
         const object = {type:point.type,x:point.x,z:point.z,id:createId(),rotation:fixedRotation(point.rotation)};
         if (fortificationRole(object)) object.wallLevel = 1;
         if (gates.has(object.type)) object.open = true;
-        const reason = checkPlacement(state,object,{player,staged:items});
+        const reason = road?'':checkPlacement(state,object,{player,staged:items});
         if (reason) return fail(reason);
         items.push(object);
       }
@@ -241,7 +328,7 @@ export function edit(state, action, player) {
     case 'upgrade-walls':
     case 'upgrade-gate': {
       const object = find();
-      const upgrade = object ? fortificationUpgrade(object) : null;
+      const upgrade = kingdomFortificationUpgrade(state,object);
       const gateUpgrade=action.kind==='upgrade-gate';
       if (!upgrade||gateUpgrade!==isVillageGate(object)) {
         return fail(gateUpgrade?'Melhoria de portão indisponível.':'Melhoria de muralha indisponível.');
@@ -347,6 +434,9 @@ export function validatedKingdom(value) {
   const resources=value.resources===undefined?undefined:validatedResources(value.resources);
   const pending=value.foodPending===undefined?0:value.foodPending;
   if(resources===null||!Number.isSafeInteger(pending)||pending<0)return null;
+  const vacancies=value.residentVacancies===undefined?0:value.residentVacancies;
+  if(!Number.isSafeInteger(vacancies)||vacancies<0||vacancies>MAX_OBJECTS*10000||
+    (value.foodShortage!==undefined&&typeof value.foodShortage!=='boolean'))return null;
   const kingdom={
     version:1, seed:value.seed, name:value.name.trim(), gold:value.gold, nextTaxAt:value.nextTaxAt,
     time:value.time, sound:value.sound, quality:value.quality,
@@ -356,6 +446,8 @@ export function validatedKingdom(value) {
     ...(closed?.length?{closedWaterGates:[...closed]}:{}),
     ...(resources===undefined?{}:{resources}),
     ...(pending?{foodPending:pending}:{}),
+    ...(vacancies?{residentVacancies:vacancies}:{}),
+    ...(value.foodShortage?{foodShortage:true}:{}),
     ...(value.starterPerimeter===true?{starterPerimeter:true}:{})
   };
   storeFood(kingdom);

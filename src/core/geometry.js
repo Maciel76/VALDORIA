@@ -1,4 +1,4 @@
-import { catalogue,terrainPaving } from './catalog.js';
+import { catalogue,quickRoadTypes,terrainPaving } from './catalog.js';
 import { constructionCost } from './economy-rules.js';
 import { isPerimeterPiece,isVillageWall } from './fortifications.js';
 import { buildingLevel } from './building-levels.js';
@@ -242,8 +242,7 @@ export function foundationSlopeError(object,seed,territory) {
   return '';
 }
 
-export function foundationSlopeHeight(foundation,x,z,seed,territory,ground) {
-  const distance=edgeDistance(foundation.plot,x,z);
+export function foundationSlopeHeight(foundation,x,z,seed,territory,ground,distance=edgeDistance(foundation.plot,x,z)) {
   if(distance>=foundation.run)return ground;
   const rise=foundation.top-ground;
   if(rise<=0)return ground;
@@ -266,12 +265,37 @@ export function foundationSlopeHeight(foundation,x,z,seed,territory,ground) {
 }
 
 export function gradedLandHeight(x,z,objects,seed,territory,ground=landHeight(x,z,seed,territory)) {
-  let height=ground;
+  const foundations=[];
   for(const object of objects){
     if(!object.landscaped)continue;
     const foundation=buildingFoundation(object,seed,territory);
-    if(foundation?.visible)height=Math.max(height,foundationSlopeHeight(foundation,x,z,seed,territory,ground));
+    if(foundation?.visible)foundations.push(foundation);
   }
+  return joinedSlopeHeight(foundations,x,z,seed,territory,ground);
+}
+
+export function joinedSlopeHeight(foundations,x,z,seed,territory,ground){
+  if(!foundations.length)return ground;
+  if(foundations.length===1)return foundationSlopeHeight(foundations[0],x,z,seed,territory,ground);
+  let height=ground,second=ground,top=ground,platform=Infinity;
+  const anchors=[];
+  for(const foundation of foundations){
+    const distance=edgeDistance(foundation.plot,x,z);
+    if(distance>=foundation.run)continue;
+    if(distance<=0)platform=Math.min(platform,foundation.top);
+    const local=foundationSlopeHeight(foundation,x,z,seed,territory,ground,distance);
+    if(local>ground)top=Math.max(top,foundation.top);
+    if(local>height){second=height;height=local;}
+    else if(local>second)second=local;
+    if(distance>0&&distance<1.5&&local>ground)anchors.push([local,smooth(distance/1.5)]);
+  }
+  if(platform!==Infinity)return Math.max(platform,ground);
+  const width=Math.min(.65,(second-ground)*2);
+  const difference=height-second;
+  // Smooth the ridge where two slopes meet, without raising either foundation.
+  if(difference<width)height=Math.min(top,height+(width-difference)**2/(4*width));
+  const blended=height;
+  for(const [local,fade] of anchors)height=Math.min(height,local+(blended-local)*fade);
   return height;
 }
 
@@ -405,6 +429,7 @@ export function containsPoint(object,x,z,radius=.24,y=-Infinity,seed=0,territory
 }
 
 export const landscapeBlocked = 'Há vegetação ou rocha no local.';
+export const roadRockBlocked = 'Remova as pedras do traçado para comprar a estrada.';
 
 export function* landscapeObstacles(state,claim) {
   if(usesLots(state.territory))return;
@@ -420,6 +445,9 @@ export function* landscapeObstacles(state,claim) {
   }
 }
 
+const overlapsWater=(claim,seed)=>[-.45,0,.45].some(dx=>[-.45,0,.45].some(dz=>
+  inWater(claim.x+claim.w*dx,claim.z+claim.d*dz,seed)));
+
 export function checkPlacement(state, candidate, {ignore,player, staged=[]}={}) {
   const item = catalogue[candidate.type], claim = footprint(candidate);
   if(!ownsPlot(state.territory,claim))return 'Fora do território.';
@@ -434,7 +462,7 @@ export function checkPlacement(state, candidate, {ignore,player, staged=[]}={}) 
     if(ends.some(({x,z})=>inWater(x,z,state.seed)))return 'Gire a ponte para apoiar as duas pontas nas margens.';
   }
   const allowedWater = bridges.has(item.id)||item.id==='watermill'||item.id==='walkway';
-  if (!allowedWater && [-.45,0,.45].some(dx=>[-.45,0,.45].some(dz=>inWater(claim.x+claim.w*dx,claim.z+claim.d*dz,state.seed)))) {
+  if (!allowedWater && overlapsWater(claim,state.seed)) {
     return 'Use uma ponte ou passarela sobre a água.';
   }
   const solid = gates.has(candidate.type) ? {...candidate,open:true} : candidate;
@@ -494,3 +522,44 @@ export function getLineCandidate(state, item, points, {moving,...options}={}) {
   return { staged, failures, total: points.length * constructionCost(item.id) };
 }
 
+export function getQuickRoadLine(state,type,from,to){
+  const item=catalogue[type];
+  const invalid=reason=>({points:[],failures:[],clearRocks:[],total:0,reason});
+  if(!quickRoadTypes.has(type)||![from?.x,from?.z,to?.x,to?.z].every(Number.isFinite)){
+    return invalid('Marque o início e o fim da estrada.');
+  }
+  const start=snapPlacement(item,from,0),end=snapPlacement(item,to,0);
+  const plot=point=>footprint({...point,type,rotation:0});
+  if(!ownsPlot(state.territory,plot(start))||!ownsPlot(state.territory,plot(end))){
+    return invalid('Fora do território.');
+  }
+  const paved=new Set(state.objects.filter(object=>quickRoadTypes.has(object.type)||catalogue[object.type].cornerOf)
+    .map(object=>`${object.x},${object.z}`));
+  const countX=Math.abs(end.x-start.x)/item.w,countZ=Math.abs(end.z-start.z)/item.d;
+  const stepX=Math.sign(end.x-start.x)*item.w,stepZ=Math.sign(end.z-start.z)*item.d;
+  const points=[],failures=[],rocks=new Set();
+  let ix=0,iz=0;
+  while(true){
+    const x=start.x+ix*stepX,z=start.z+iz*stepZ;
+    if(!paved.has(`${x},${z}`)){
+      const point={type,x,z,rotation:0},claim=plot(point);
+      let failure='';
+      if(!ownsPlot(state.territory,claim))failure='Fora do território.';
+      else if(overlapsWater(claim,state.seed))failure='Use uma ponte ou passarela sobre a água.';
+      else for(const obstacle of landscapeObstacles(state,claim)){
+        if(obstacle.type!=='rock')continue;
+        rocks.add(obstacle.id);
+        failure=roadRockBlocked;
+      }
+      points.push(point);
+      failures.push(failure);
+    }
+    if(ix===countX&&iz===countZ)break;
+    // Fill diagonal corners with a shared edge so the road stays connected.
+    if(ix<countX&&(iz===countZ||(ix+.5)*countZ<=(iz+.5)*countX))ix++;
+    else iz++;
+  }
+  const blocked=failures.find(failure=>failure&&failure!==roadRockBlocked);
+  const reason=blocked||(rocks.size?roadRockBlocked:'');
+  return {points,failures,clearRocks:blocked?[]:[...rocks],total:points.length*constructionCost(type),reason};
+}

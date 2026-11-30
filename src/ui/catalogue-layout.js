@@ -8,6 +8,7 @@ export const shopGroups = [
   {id:'trade',name:'Comércio e ofícios',icon:'store',sections:[
     {id:'market',name:'Feiras e mercados',items:['market']},
     {id:'hospitality',name:'Tavernas e hospedarias',items:['tavern','inn']},
+    {id:'materials',name:'Madeira e pedra',items:['sawmill','quarry']},
     {id:'workshops',name:'Oficinas e padarias',categories:['trade']}
   ]},
   {id:'farming',name:'Campo e criação',icon:'wheat',sections:[
@@ -26,6 +27,7 @@ export const shopGroups = [
   ]},
   {id:'roads',name:'Estradas e pontes',icon:'route',sections:[
     {id:'paths',name:'Estradas e caminhos',categories:['roads']},
+    {id:'corners',name:'Curvas',items:['dirtCorner','cobblesCorner','gravelCorner','pavingCorner']},
     {id:'crossings',name:'Pontes e passarelas',items:['bridge','walkway']},
     {id:'courtyards',name:'Pisos de pátio',items:['paving']}
   ]},
@@ -45,3 +47,5 @@ const byCategory = new Map(sections.flatMap(section=>(section.categories??[]).ma
 export function shopPosition(item) {
   return byItem.get(item.id)??byCategory.get(item.category);
 }
+
+export const shopPreview = id => id==='villageWall'?'palisade':id;

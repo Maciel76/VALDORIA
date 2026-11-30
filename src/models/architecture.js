@@ -115,6 +115,25 @@ function stallBuilding(p,w,d,type) {
   }
 }
 
+function quarry(p) {
+  cube(p,'darkStone',0,.09,0,11.4,.18,9.4);
+  masonry(p,-1.2,-2.9,8.5,1.4,3.1,.18);
+  masonry(p,-2.05,-3.5,6.6,1.1,1.9,1.58,'lightStone');
+  for(const [x,z,w,h] of [[-4,1,1.15,.75],[-2.9,2.2,.85,.62],[-4.65,2.75,1.25,.52],[.75,2.75,1.45,.9]]){
+    cube(p,'lightStone',x,.18+h/2,z,w,h,w*.78);
+  }
+  const hoist=group(p);
+  hoist.position.set(3.5,.18,.45);
+  for(const x of [-1.6,1.6]){
+    cube(hoist,'timber',x,1.61,0,.27,3.22,.32);
+    beam(hoist,'oak',[x,.35,1.16],[x,2.65,0],.18);
+  }
+  cube(hoist,'timber',0,3.17,0,3.75,.32,.32);
+  cyl(hoist,'oak',0,2.69,0,.25,.65).rotation.z=Math.PI/2;
+  cube(hoist,'linen',0,1.86,0,.055,1.53,.055);
+  cube(hoist,'stone',0,.87,0,1.14,.64,.88);
+}
+
 function church(p,w,d,major) {
   let body = group(p);
   body.position.z=-d*.1;
@@ -364,6 +383,7 @@ export function structure(p,id) {
     fire(p,w*.33,.69,d*.42,.23);
   }
   else if(id==='smith'||id==='sawmill'||id==='stable') stallBuilding(p,a,b,id);
+  else if(id==='quarry') quarry(p);
   else if(id==='market') for(const [i,x] of [-4,0,4].entries()) stall(p,x,-3,i);
   else if(id==='windmill'||id==='watermill') mill(p,w,d,id==='watermill');
   else if(id==='barn') {

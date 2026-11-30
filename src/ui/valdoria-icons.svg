@@ -1,0 +1,417 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Economia e produção -->
+  <symbol id="coins" viewBox="0 0 24 24">
+    <g fill="none" stroke="#854917" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 14.5v4c0 1.3 2.1 2.4 4.7 2.4s4.7-1.1 4.7-2.4v-4Z" fill="#e4ac37"/>
+      <path d="M3 15c0 1.1 2.1 2 4.7 2s4.7-.9 4.7-2L11 12m-5.7 6v1.8m2.4-1.4v2"/>
+      <path d="M21 9.6a6.3 6.3 0 1 1-12.6 0 6.3 6.3 0 0 1 12.6 0Z" fill="#e4ac37"/>
+      <path d="m14.7 5.5 1 2.9 2.8 1.2-2.8 1.1-1 2.9-1.1-2.9-2.8-1.1 2.8-1.2Z" fill="#ffe08c" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="tribute" viewBox="0 0 24 24">
+    <g fill="none" stroke="#57321c" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m9 6-3-4h12l-3 4c.4 2.6 5.9 4.7 5.9 10.3 0 3-2.5 5.1-5 5.1H8.1c-2.5 0-5-2.1-5-5.1C3.1 10.7 8.6 8.6 9 6Z" fill="#b4773d"/>
+      <path d="M8 7h8m-6 0-2 4m6-4 2 2m-4 4v5m-2-2.5h4"/>
+    </g>
+  </symbol>
+  <symbol id="wood" viewBox="0 0 24 24">
+    <path d="m3 12.2 10.8-8.8c2.8-1.5 5.4.1 6 2.7l-.5 2.6-11 10Z" fill="#986238" stroke="#57351f" stroke-width="1.25"/>
+    <path d="m7.2 16.7 10.3-8.1c2.5-1.6 4.9.1 5 2.7v2L13 21Z" fill="#b77943" stroke="#57351f" stroke-width="1.25"/>
+    <path d="m10.8 15 8.2-6m-4.5 8 6-4.5" stroke="#e2a763" stroke-linecap="round"/>
+    <circle cx="5.7" cy="15.3" r="3.7" fill="#dba66b" stroke="#754827" stroke-width="1.1"/>
+    <circle cx="10.6" cy="18.2" r="3.9" fill="#edbd7e" stroke="#754827" stroke-width="1.1"/>
+    <path d="M5.7 13.6a1.7 1.7 0 1 0 1.7 1.7m3.2.8a2.1 2.1 0 1 0 2 2.1" fill="none" stroke="#a96b3e" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="stone" viewBox="0 0 24 24">
+    <path d="m2 12 4.1-7 7.8-1.5 3.3 5-2.7 6.6-9 1.2Z" fill="#8b999c" stroke="#425358" stroke-width="1.2"/>
+    <path d="m2.7 11.7 3.8-6.2 7-1.4 3.1 4.3-7.4 2.2Z" fill="#c3c7bf"/>
+    <path d="m8.4 16.5 4.5-5.4 5.8-.9 3.7 4.9-1.8 5.1-9.4 1.1Z" fill="#a2a8a8" stroke="#4a585d" stroke-width="1.2"/>
+    <path d="m9.1 16.5 4.2-4.8 5.2-.8 3.2 4.1-6.6 1.5Z" fill="#d3d5cc"/>
+    <path d="m15.1 16.5 6.6-1.5-1.5 4.6-6.8.8Z" fill="#7d898d"/>
+  </symbol>
+  <symbol id="food" viewBox="0 0 24 24">
+    <path d="M2 14.7c-.5-3.4 2.4-7.1 7.5-9.5 5.4-2.5 10.5-1.8 12.2 1.5 1.8 3.6-1.6 8.4-7.6 11.2C8.5 20.5 2.9 19.1 2 14.7Z" fill="#ac5725" stroke="#653918" stroke-width="1.2"/>
+    <path d="M2.4 13.5c.1-3 3.1-6.1 7.4-8 5.3-2.4 10.2-1.8 11.5 1.3 1.3 3-2.4 7.3-7.9 9.7-5.3 2.2-10.7 1.5-11-3Z" fill="#dc8c42"/>
+    <path d="M6 10.4c1.1.4 2.4 1.4 3.1 2.7m.6-5.3c1.1.3 2.5 1.2 3.3 2.6m.6-4.1c1 .1 2.1.9 2.8 2" fill="none" stroke="#ffda91" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="wheat" viewBox="0 0 24 24">
+    <g fill="none" stroke="#80522f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 22V4"/>
+      <path d="M12 8C8.6 7 9.1 4 12 1.5c2.9 2.5 3.4 5.5 0 6.5ZM12 13C8 13 5 11.3 5 7.4c4.5.6 7 2.6 7 5.6Zm0 3.1c0-3 2.4-5 7-5.6-.2 3.9-2.8 5.6-7 5.6Zm0 4c-4.2 0-6.1-1.4-7-4.9 4.2 0 7 2 7 4.9Z" fill="#dfb54f"/>
+    </g>
+  </symbol>
+  <symbol id="iron" viewBox="0 0 24 24">
+    <g fill="none" stroke="#425563" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m3 12.5 4.4-7.3h9.2l4.4 7.3-2.1 6.3H5.1Z" fill="#aab8bd"/>
+      <path d="m3 12.5 9.1 2.2 8.9-2.2m-8.9 2.2v4.1m-2.7-10h5.2"/>
+    </g>
+  </symbol>
+  <symbol id="coal" viewBox="0 0 24 24">
+    <g fill="none" stroke="#1b292f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.7 15.6 5 8.3l5.6-4.6 6.3 1.8 4.4 8.5-1.3 4.6-8.5 2-6.2-1.1Z" fill="#687176"/>
+      <path d="m5 8.3 5.4 2.1 6.5-4.9m-6.5 4.9 2 5.4 7.6 2.8m-7.6-2.8L9 20.3"/>
+    </g>
+  </symbol>
+  <symbol id="cloth" viewBox="0 0 24 24">
+    <g fill="none" stroke="#254b5a" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.7 4h12a4 4 0 1 1 0 8H9.5v8.5l-3-2-3 2V8.2c0-2.3.5-3.2 1.2-4.2Z" fill="#548597"/>
+      <path d="M16.7 4a4 4 0 0 0 0 8m.8-5.1a1.4 1.4 0 0 0-.1 2.8M9.5 12V8.2"/>
+    </g>
+  </symbol>
+  <symbol id="tools" viewBox="0 0 24 24">
+    <g fill="none" stroke="#43565d" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 3.5 8.7 7l2.3 5 2-1.9L10.7 5 6 2.5m14 1-4.7 3.5-2.3 5-2-1.9L13.3 5 18 2.5" fill="#9aacae"/>
+      <path d="m13 12 5 8m-7-8-5 8"/>
+      <path d="M13.2 11a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0Z" fill="#e9b074" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="ale" viewBox="0 0 24 24">
+    <g fill="none" stroke="#643524" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 5.5h11.2v11.7c0 1.8-1.5 3.1-3.1 3.1h-5C6.4 20.3 5 19 5 17.2Z" fill="#af7246"/>
+      <path d="M16.2 8H19a2.4 2.4 0 0 1 2.4 2.4v3.4A2.4 2.4 0 0 1 19 16h-2.8M5 9.5h11.2M5 16.5h11.2M9 11.5v3m3.3-3v3"/>
+    </g>
+  </symbol>
+  <symbol id="users-round" viewBox="0 0 24 24">
+    <g fill="none" stroke="#345445" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.5 20.4c0-3.6 2.4-5.1 5.1-5.9C5.8 13.2 5 11.6 5 9.8L8.6 4l3.6 5.8c0 1.8-.8 3.5-2.6 4.7 2.8.8 5.3 2.3 5.3 5.9Z" fill="#81a28c"/>
+      <path d="M5 10.4h7m1.6-3.8 2-3.2 3.4 5.5c0 2-1 3.2-2.6 4.3 2.5.7 5 2 5 5.7h-3.6"/>
+    </g>
+  </symbol>
+  <symbol id="hammer" viewBox="0 0 24 24">
+    <g fill="none" stroke="#46505b" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m10.5 12.1-6 7.2 2.5 2 6-7.3M4 8l5.4-6 4.1 2.4 1 2.5 5.5 3.2-3.9 4.6-5.6-3-3 .1Z" fill="#98a5ad"/>
+      <path d="m7.3 5.4 4.4 3m5.3.6-2.1 2.7"/>
+    </g>
+  </symbol>
+  <symbol id="shield" viewBox="0 0 24 24">
+    <g fill="none" stroke="#633135" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3.8 4.3 12 2l8.2 2.3v7.1c0 5-3.6 8.2-8.2 10.6-4.6-2.4-8.2-5.6-8.2-10.6Z" fill="#b45846"/>
+      <path d="m12 5.7 1.4 4.7 4.7 1.4-4.7 1.4L12 18l-1.4-4.8-4.7-1.4 4.7-1.4Z" fill="#f3c46d" stroke="none"/>
+    </g>
+  </symbol>
+
+  <!-- Catálogo -->
+  <symbol id="house" viewBox="0 0 24 24">
+    <g fill="none" stroke="#704531" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m2 11 9.8-8.3L22 11h-3.1v9.4H5V11Z" fill="#e1a977"/>
+      <path d="m5 11 6.8-5.8 7 5.8H5m0 5 4-4.8m10 4.8-4-4.8m-4.6 9.2v-5.5h3.2v5.5"/>
+    </g>
+  </symbol>
+  <symbol id="store" viewBox="0 0 24 24">
+    <g fill="none" stroke="#713d32" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 10 6.7 4h10.6L20 10v10.2H4Z" fill="#ca7856"/>
+      <path d="M3 10h18m-17 4c1.7 1 3.1.6 4-1 .9 1.6 2.4 2 4 1 1.6 1 3.1.6 4-1 .9 1.6 2.3 2 4 1M7 18h10m-7.4-14-1 6m5.8-6 1 6"/>
+    </g>
+  </symbol>
+  <symbol id="landmark" viewBox="0 0 24 24">
+    <g fill="none" stroke="#66574b" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 20.5h18m-16 0v-9L3 9l9-6 9 6-2 2.5v9M5 11h14" fill="#c6b4a0"/>
+      <path d="M8 20v-6m4 6v-6m4 6v-6m-5.2-10V2"/>
+    </g>
+  </symbol>
+  <symbol id="castle" viewBox="0 0 24 24">
+    <g fill="none" stroke="#5c6866" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 20.5V5h3v3h2.5V5h2.9v3h2.7V5H20v15.5h-5v-4a3 3 0 0 0-6 0v4Z" fill="#bdc2b9"/>
+      <path d="M4 11h16m-12.7 1.8v2.3m9.4-2.3v2.3"/>
+    </g>
+  </symbol>
+  <symbol id="brick-wall" viewBox="0 0 24 24">
+    <g fill="none" stroke="#624e46" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.4 21V7h3.2v3h3.9V7h4.9v3h4V7h3.2v14Z" fill="#b29380"/>
+      <path d="M3 13.5h18M3 17h18m-14-3.5V17m9.8-3.5V17m-5 0v4"/>
+    </g>
+  </symbol>
+  <symbol id="route" viewBox="0 0 24 24">
+    <g fill="none" stroke="#6c4832" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3.5 21.3c6.3-4.6 13.8-4.4 13.8-8.7 0-2.9-8-3.6-8-6.4 0-2 4.4-3 8.5-3.6C11.2 3 5.8 3 5.8 6.5c0 3.2 7 4.8 7 6.6 0 2.3-7.4 2.2-11 5.5Z" fill="#bd8c61"/>
+      <path d="M17.9 17.5H21V21h-3.1Zm.4-13.8h3v3.5h-3Z"/>
+    </g>
+  </symbol>
+  <symbol id="flower-2" viewBox="0 0 24 24">
+    <g fill="none" stroke="#84465d" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 8c-4-5.2 2.2-7.7 2.4-2.5 3.7-3.4 6.7 1.5 1.6 3.9 5.2 1.5 3.7 6.9-1.1 4.9.7 5-4.6 5-4.8.2-4.8 2-6.8-3.5-1.7-5.1-4.9-2.3-1.8-7.2 2-3.9Z" fill="#d489a0"/>
+      <path d="M13.6 10.6a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Z" fill="#f7c85d" stroke="none"/>
+      <path d="M12 17v5m0-2-5-1.7m5 2.6 4.5-2"/>
+    </g>
+  </symbol>
+  <symbol id="tree-pine" viewBox="0 0 24 24">
+    <g fill="none" stroke="#315c44" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12 2 5.3 6.9h-2.2l4 4.8h-2.6l4.1 5.1H3.4l4.1-5.1H4.9l4-4.8H6.7Z" fill="#6da57b"/>
+      <path d="M12 19v3.1"/>
+    </g>
+  </symbol>
+  <symbol id="flame" viewBox="0 0 24 24">
+    <g fill="none" stroke="#a74428" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7.8 13.6C4.5 10.5 8.2 7 9 5c.5 2 1.4 2.7 2.3 2.9C13.2 5.6 14.1 3.6 13.5 2c4.9 2.9 6.6 8.1 2.7 11.6Z" fill="#ee9745"/>
+      <path d="m7 14 3.5 3v4.3h3V17l3.5-3M9 17h6"/>
+    </g>
+  </symbol>
+  <symbol id="flag" viewBox="0 0 24 24">
+    <g fill="none" stroke="#6d353b" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 3v18.5M5 5.3c4-3 8.9 1 13.7-1.7l-2.1 5 2.2 3c-5.1 2.7-9.9-1.6-13.8 1.3Z" fill="#c25d59"/>
+      <path d="m11.6 6.3.8 1.6 1.7.8-1.7.7-.8 1.5-.7-1.5-1.7-.7 1.7-.8Z" fill="#f4cd78" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="catalogue" viewBox="0 0 24 24">
+    <g fill="none" stroke="#522f2a" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.1 3h14.4v15.5H6.4A2 2 0 0 0 6.4 22h13.1V18.5H6.4c-1.6 0-2.3.6-2.3 1.7V5c0-1.1.4-2 1-2Z" fill="#9d6550"/>
+      <path d="M7 3.8V17m4-8 3-3 3 3-3 3Zm3 3v3"/>
+    </g>
+  </symbol>
+
+  <!-- Construção e seleção -->
+  <symbol id="pickaxe" viewBox="0 0 24 24">
+    <g fill="none" stroke="#4b565b" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m9 10-5.5 9.8 2.6 1.7L12.3 11M2.7 5.5C10.5 2 16.1 3.8 21 10.3l-1.2 2.5C14.6 7 8.8 5.1 2.7 5.5Z" fill="#a4b2b6"/>
+      <path d="m10 6.8 3.2 1.1-1.8 3-2.7-1.5Z"/>
+    </g>
+  </symbol>
+  <symbol id="rotate-cw" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19.4 5.5V2l3 6.6-6.8 1V6.7a7 7 0 1 0 2.1 8.9l2 1.4A9.5 9.5 0 1 1 19.4 5.5Z" fill="#e3b56b"/>
+    </g>
+  </symbol>
+  <symbol id="rotate-ccw" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="translate(24 0) scale(-1 1)">
+      <path d="M19.4 5.5V2l3 6.6-6.8 1V6.7a7 7 0 1 0 2.1 8.9l2 1.4A9.5 9.5 0 1 1 19.4 5.5Z" fill="#e3b56b"/>
+      </g>
+    </g>
+  </symbol>
+  <symbol id="expand" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 2h7L6.4 4.6l3.4 3.5-1.7 1.7L4.6 6.4 2 9Zm20 0v7l-2.6-2.6-3.5 3.4-1.7-1.7 3.4-3.5L15 2ZM2 22v-7l2.6 2.6 3.5-3.4 1.7 1.7-3.4 3.5L9 22Zm20 0h-7l2.6-2.6-3.4-3.5 1.7-1.7 3.5 3.4L22 15Z" fill="#e7b96b" stroke="none"/>
+      <path d="m12 9.6 2.4 2.4-2.4 2.4-2.4-2.4Z" fill="#e7b96b" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="layers" viewBox="0 0 24 24">
+    <g fill="none" stroke="#624533" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m2.5 14 9.4 4.8 9.6-4.8v3.3L12 22l-9.5-4.7Zm0-6.6 9.4-4.7 9.6 4.7-9.6 4.9Z" fill="#b78b62"/>
+      <path d="M2.5 10.7 12 15.6l9.5-4.9"/>
+    </g>
+  </symbol>
+  <symbol id="move" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12 1.2 4.3 4.4h-3.1v5.2h5.3V7.7l4.3 4.3-4.3 4.3v-3.1h-5.3v5.2h3.1L12 22.8l-4.3-4.4h3.1v-5.2H5.5v3.1L1.2 12l4.3-4.3v3.1h5.3V5.6H7.7Z" fill="#e7bc77" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="trash-2" viewBox="0 0 24 24">
+    <g fill="none" stroke="#673e2d" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m4.7 8.3 1.7 12H18l1.5-12Z" fill="#b68155"/>
+      <path d="M3.4 8.3h17.2M9 8.3V5.1h6v3.2M9 12v5.2m6-5.2v5.2M3 12.5c5.9 1.8 12.1 1.8 18 0"/>
+    </g>
+  </symbol>
+  <symbol id="arrow-up-circle" viewBox="0 0 24 24">
+    <g fill="none" stroke="#2c533f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.7 15 4l3.3.5.8 3.3L21 11l-1.4 3.1-.5 3.5-3.5 1L12 21l-3.5-2.4-3.5-1-.5-3.5L3 11l1.9-3.2.8-3.3L9 4Z" fill="#528a66"/>
+      <path d="m12 6 5 5.8h-3.3v5.5h-3.4v-5.5H7Z" fill="#e0e9a5" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="door-closed" viewBox="0 0 24 24">
+    <g fill="none" stroke="#61432d" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 21v-7.5h2.7V9h3L12 3l4.3 6h3v4.5H22V21h-5.7v-6.5a4.3 4.3 0 0 0-8.6 0V21Z" fill="#bf985f"/>
+      <path d="M8 20.6v-6.4a4 4 0 0 1 8 0v6.4Z" fill="#bf985f"/>
+      <path d="M12 10.3v10m-3.9-4.5h7.7"/>
+    </g>
+  </symbol>
+  <symbol id="door-open" viewBox="0 0 24 24">
+    <g fill="none" stroke="#6f5339" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 21v-7.5h2.7V9h3L12 3l4.3 6h3v4.5H22V21h-5.7v-6.5a4.3 4.3 0 0 0-8.6 0V21Z" fill="#cfad75"/>
+      <path d="m8 12.7 4.4-2.1v9.1L8 22Z" fill="#cfad75"/>
+      <path d="M10 15v2.1"/>
+    </g>
+  </symbol>
+  <symbol id="helmet" viewBox="0 0 24 24">
+    <path d="M3.6 13V9.5a8.4 8.4 0 0 1 16.8 0V13l1.8 2.3v2H17v4h-4v-5.7h-2v5.7H7v-4H1.8v-2Z" fill="#9baebc" stroke="#3c4a54" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M4.2 10.8A7.8 7.8 0 0 1 12 2.3V13H4.2Z" fill="#d7dce1"/>
+    <path d="M4.8 13.3h14.4v2H13v5.4h-2v-5.4H4.8Z" fill="#3c4a54"/>
+    <path d="M12 3.7v8.8m-6.2-.1h12.4" stroke="#efd098" stroke-width="1.2" stroke-linecap="round"/>
+  </symbol>
+
+  <symbol id="swords" viewBox="0 0 24 24">
+    <g fill="none" stroke="#455663" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m3 3 5 2.6 7.5 10.7-2 1.4L4 8.1Z" fill="#b4c4cd"/>
+      <path d="m12 19 5.7-4.1m-3.1 2.4 3.5 4"/>
+      <path d="m21 3-2.5 5-8.1 9.7-2-1.4L16 5.6Z" fill="#b4c4cd"/>
+      <path d="m6.3 14.9 5.7 4.1m-2.6-1.7-3.5 4"/>
+    </g>
+  </symbol>
+  <symbol id="x" viewBox="0 0 24 24">
+    <g fill="none" stroke="#76322c" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m5.3 3.7 6.7 6.2 6.7-6.2 1.6 1.6-6.2 6.7 6.2 6.7-1.6 1.6-6.7-6.2-6.7 6.2-1.6-1.6 6.2-6.7-6.2-6.7Z" fill="#e9957b" stroke="none"/>
+    </g>
+  </symbol>
+
+  <!-- Câmera, navegação e mapa -->
+  <symbol id="map" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 5.5 8.6 3l6.8 2.5L21 3v15.4l-5.6 2.5-6.8-2.5L3 21Z" fill="#e8c98b"/>
+      <path d="M8.6 3v15.4m6.8-12.9v15.4M6 14l3.3-4.3 4.1 5.3 3.6-5.5 1.2 1.4"/>
+    </g>
+  </symbol>
+  <symbol id="compass" viewBox="0 0 24 24">
+    <g fill="none" stroke="#715232" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" fill="#c29b55"/>
+      <path d="m15.9 6.1-1.4 8.5-6.4 3.3 1.4-7.7Z" fill="#f5db9b" stroke="none"/>
+      <path d="M12 1.3v1.4M22.7 12h-1.4M12 21.3v1.4M2.7 12H1.3"/>
+    </g>
+  </symbol>
+  <symbol id="compass-rose" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12 1.5 2.4 7 5.3-4.2-4.2 5.3 7 2.4-7 2.4 4.2 5.3-5.3-4.2-2.4 7-2.4-7-5.3 4.2 4.2-5.3-7-2.4 7-2.4-4.2-5.3 5.3 4.2Z" fill="#efcc7f" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="globe-2" viewBox="0 0 24 24">
+    <g fill="none" stroke="#355a5a" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 11a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" fill="#6ea9a3"/>
+      <path d="M3 11h18M5.3 6.1c4.4 2 9 2 13.4 0M5.3 16c4.4-2 9-2 13.4 0M12 2c-4 4.5-4 13.5 0 18 4-4.5 4-13.5 0-18Zm-4 20h8"/>
+    </g>
+  </symbol>
+  <symbol id="crosshair" viewBox="0 0 24 24">
+    <g fill="none" stroke="#ad7846" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4" stroke="#f1d28e"/>
+      <path d="m12 6 1.5 4.5L18 12l-4.5 1.5L12 18l-1.5-4.5L6 12l4.5-1.5Z" fill="#f1d28e" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="waves" viewBox="0 0 24 24">
+    <g fill="none" stroke="#56807d" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 14.5 7.1 7 11 11.4 16.5 4 22 14.5Z" fill="#74a19c"/>
+      <path d="m6 10 1.1 1.4 1.5-1.4m5-2.2 2.9 2.3 1.3-1.5M2 18q2.5-2.2 5 0t5 0 5 0 5 0M4 21q2-1.6 4 0t4 0 4 0 4 0" stroke="#d0e3c4"/>
+    </g>
+  </symbol>
+  <symbol id="person-standing" viewBox="0 0 24 24">
+    <g fill="none" stroke="#734f3c" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.3 11.6C3.9 9.5 4.9 4.9 7 4c1.3-.6 2 .2 2.2 1.7l.7 3.8-1 2.1Zm-.1 1.8 2.8-.1-.1 1.7c-.3 2.5-3.6 2.2-3.3-.2Zm10 3.3c-2.8-1.7-2.9-6.4-.7-7.4 1.2-.5 2.1 0 2.7 1.6l1 3.8-1 1.4Zm1 1.7 2.5-.4.4 1.6c.3 2.3-2.9 3.1-3.4.7Z" fill="#bd8b62"/>
+    </g>
+  </symbol>
+  <symbol id="arrow-up" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12 2 7 8h-4.6v11H9.6V10H5z" fill="#e4b675" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="arrow-right" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="rotate(90 12 12)">
+      <path d="m12 2 7 8h-4.6v11H9.6V10H5z" fill="#e4b675" stroke="none"/>
+      </g>
+    </g>
+  </symbol>
+  <symbol id="arrow-down" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="rotate(180 12 12)">
+      <path d="m12 2 7 8h-4.6v11H9.6V10H5z" fill="#e4b675" stroke="none"/>
+      </g>
+    </g>
+  </symbol>
+  <symbol id="arrow-left" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="rotate(270 12 12)">
+      <path d="m12 2 7 8h-4.6v11H9.6V10H5z" fill="#e4b675" stroke="none"/>
+      </g>
+    </g>
+  </symbol>
+  <symbol id="plus" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m10.4 4 1.6-1.6L13.6 4v6.4H20l1.6 1.6-1.6 1.6h-6.4V20L12 21.6 10.4 20v-6.4H4L2.4 12 4 10.4h6.4Z" fill="#e9bd77" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="minus" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m4 10.4-1.6 1.6L4 13.6h16l1.6-1.6-1.6-1.6Z" fill="#e9bd77" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="chevron-right" viewBox="0 0 24 24">
+    <g fill="none" stroke="#775638" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m8 3 9.8 9L8 21l-2-2 7-7-7-7Z" fill="#dba867" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="map-pin" viewBox="0 0 24 24">
+    <g fill="none" stroke="#6f342c" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19 9.2c0 4.2-5.2 10-7 12.2-1.8-2.2-7-8-7-12.2a7 7 0 0 1 14 0Z" fill="#b9594b"/>
+      <path d="m12 5 1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z" fill="#f3cd86" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="external-link" viewBox="0 0 24 24">
+    <g fill="none" stroke="#6e5136" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.5 21V10l4.9-3.4L12 10v11H9v-5a1.6 1.6 0 0 0-3.2 0v5Z" fill="#b98a56"/>
+      <path d="M15 3h7v7l-2.3-2.4-4.6 4.6-2.1-2.1 4.6-4.7Z" fill="#dfae64" stroke="none"/>
+    </g>
+  </symbol>
+
+  <!-- Missões, conta e ajustes -->
+  <symbol id="book-open" viewBox="0 0 24 24">
+    <g fill="none" stroke="#7b593e" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.7 4.8c3.7-1.2 6.5-.7 9.3 1.5 2.8-2.2 5.6-2.7 9.3-1.5v13c-3.5-1-6.3-.5-9.3 1.7-3-2.2-5.8-2.7-9.3-1.7Z" fill="#e7cf9c"/>
+      <path d="M12 6.3v13.2m-6.4-9.8c1.3-.2 2.5.1 3.6.7m-3.6 2.7c1.3-.2 2.5.1 3.6.7m5.6-3.4c1.1-.6 2.3-.9 3.6-.7m-3.6 4.1c1.1-.6 2.3-.9 3.6-.7"/>
+    </g>
+  </symbol>
+  <symbol id="circle-check" viewBox="0 0 24 24">
+    <g fill="none" stroke="#31573d" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.7 15 4l3.3.5.8 3.3L21 11l-1.4 3.1-.5 3.5-3.5 1L12 21l-3.5-2.4-3.5-1-.5-3.5L3 11l1.9-3.2.8-3.3L9 4Z" fill="#6a9965"/>
+      <path d="m7.6 11.8 3 3 5.9-6.6" stroke="#e2e6a6"/>
+    </g>
+  </symbol>
+  <symbol id="lock-keyhole" viewBox="0 0 24 24">
+    <g fill="none" stroke="#795832" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.2 10.3h13.6v7.4L12 21.4l-6.8-3.7Z" fill="#be9d64"/>
+      <path d="M7.5 10.3V7a4.5 4.5 0 0 1 9 0v3.3"/>
+      <path d="M13.4 14.2a1.4 1.4 0 1 0-2.1 1.2l-.4 2.3h2.2l-.4-2.3c.4-.2.7-.7.7-1.2Z" fill="#f0cd87" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="account" viewBox="0 0 24 24">
+    <g fill="none" stroke="#664535" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.7 15 4l3.3.5.8 3.3L21 11l-1.4 3.1-.5 3.5-3.5 1L12 21l-3.5-2.4-3.5-1-.5-3.5L3 11l1.9-3.2.8-3.3L9 4Z" fill="#c08d66"/>
+      <path d="M7.3 16.1c.3-2.4 2-3.2 4.7-3.2s4.4.8 4.7 3.2m-4.7-3.5a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4Z"/>
+    </g>
+  </symbol>
+  <symbol id="settings-2" viewBox="0 0 24 24">
+    <g fill="none" stroke="#465b61" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 20.4 7.6 15l6-6.2-.5-3.6 3.4-2.7.3 3.9 2.7.4 2.4-2.4c.4 3.8-1.5 6.7-4.8 6.9l-9 10.5Z" fill="#a6b4b4"/>
+      <path d="m5.4 7 3-3m-3 0 3 3m8.6 12.5h4m-2-2v4" stroke="#ecc17d"/>
+    </g>
+  </symbol>
+  <symbol id="save" viewBox="0 0 24 24">
+    <g fill="none" stroke="#886442" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.3 17.2V3.5h10.6l3 3v4.7m-11.1 6H5.3" fill="#e7cc97"/>
+      <path d="M8.5 7h6.7m-6.7 3.3h4"/>
+      <path d="M13.8 11.9 16.4 13l2.8-.2.8 2.7 1.4 2.2-2 1.7-1 2.6-2.8-1-2.6.4-.8-2.6-1.5-2.2 2-1.8Z" fill="#e7cc97"/>
+      <path d="M17.6 17.2a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Z" fill="#be564c" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="circle-help" viewBox="0 0 24 24">
+    <g fill="none" stroke="#375e6a" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.4 4.8 12 2.3l7.6 2.5v6.4c0 4.4-3.1 7.6-7.6 10.5-4.5-2.9-7.6-6.1-7.6-10.5Z" fill="#86aeb2"/>
+      <path d="M9.4 8.6c.7-2.2 5.2-2.3 5.2.6 0 1.5-2.6 1.7-2.6 3.6" stroke="#f4e8a5"/>
+      <path d="M13.1 16.2a1.1 1.1 0 1 1-2.2 0 1.1 1.1 0 0 1 2.2 0Z" fill="#f4e8a5" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="log-out" viewBox="0 0 24 24">
+    <g fill="none" stroke="#76513b" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3 4 5.5v13L12 21V3Z" fill="#b88054"/>
+      <path d="M12 12h9m-3.8-3.5 3.8 3.5-3.8 3.5" stroke="#f4c578"/>
+    </g>
+  </symbol>
+  <symbol id="sun" viewBox="0 0 24 24">
+    <g fill="none" stroke="#89501e" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12 1 2.7 5.8L21 4l-2.6 6.1L24 12l-5.6 2 2.6 6-6.3-2.7L12 23l-2.7-5.7L3 20l2.6-6L0 12l5.6-1.9L3 4l6.3 2.8Zm0 6.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6Z" fill="#efbc50" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="cloud-sun" viewBox="0 0 24 24">
+    <g fill="none" stroke="#839eb3" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.2 10a5.5 5.5 0 0 1 8.2-4.7M3 5.5 1.6 4.1M8.6 3V1.7m4.8 2.8 1.2-1.2" stroke="#f1c45f"/>
+      <path d="M5 20.1a3.2 3.2 0 1 1 .5-6.4 4.1 4.1 0 0 1 7.5-1.1 3.8 3.8 0 0 1 6.3 1.8 3 3 0 0 1-.7 5.7Z" fill="#a9c5d3"/>
+    </g>
+  </symbol>
+  <symbol id="sunset" viewBox="0 0 24 24">
+    <g fill="none" stroke="#c17850" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.2 14.1a5.8 5.8 0 0 1 11.6 0Z" fill="#e7985e"/>
+      <path d="M2 14.1h20m-17 3.7h14m-10.5 3h7M12 3v2.1m-7 .6 1.4 1.6m12.6-1.6-1.4 1.6" stroke="#ffd984"/>
+    </g>
+  </symbol>
+  <symbol id="moon" viewBox="0 0 24 24">
+    <g fill="none" stroke="#58687f" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15.9 3.1a8.8 8.8 0 1 0 5 13.1A9.5 9.5 0 0 1 15.9 3.1Z" fill="#b5c4d8"/>
+      <path d="m19 3.2.8 2.5 2.5.8-2.5.7-.8 2.6-.8-2.6-2.5-.7 2.5-.8Z" fill="#ffe5a1" stroke="none"/>
+    </g>
+  </symbol>
+</svg>

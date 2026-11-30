@@ -249,15 +249,47 @@ const roadSubstrate=new THREE.BoxGeometry(1,1,1,8,1,8);
 const sidewalkSubstrate=new THREE.BoxGeometry(1,1,1,4,1,8);
 const pavingSlab=new THREE.BoxGeometry(1,1,1,3,1,3);
 
-function stoneSlabs(p,w,d,cols,rows,top,rng,subdivide){
+function curvedRoadSurface(){
+  const bands=8,segments=20,row=segments+1;
+  const positions=[1,.04,1],uv=[1,1],indices=[];
+  for(let band=1;band<=bands;band++){
+    const radius=2*band/bands;
+    for(let segment=0;segment<=segments;segment++){
+      const angle=segment*Math.PI/(2*segments);
+      const x=1-radius*Math.cos(angle),z=1-radius*Math.sin(angle);
+      positions.push(x,.04,z);
+      uv.push((x+1)/2,(z+1)/2);
+      if(!segment)continue;
+      const outer=(band-1)*row+segment;
+      if(band===1)indices.push(0,outer+1,outer);
+      else {
+        const inner=outer-row;
+        indices.push(inner,inner+1,outer,inner+1,outer+1,outer);
+      }
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+const curvedRoadSubstrate=curvedRoadSurface();
+const fitsRoadCurve=(x,z,margin)=>Math.hypot(1-x,1-z)+margin<=2;
+
+function stoneSlabs(p,w,d,cols,rows,top,rng,subdivide,fits){
   const tileW=w/cols,tileD=d/rows, thickness=.041;
   const stones=['stone','mortar','pebble','patio','lightStone'];
   for(let x=0;x<cols;x++)for(let z=0;z<rows;z++){
     const material=stones[Math.floor(rng()*stones.length)];
-    const slab=cube(p,material,(x+.5)*tileW-w/2,top-thickness/2,(z+.5)*tileD-d/2,
-      tileW*(.88+rng()*.08),thickness,tileD*(.84+rng()*.09));
+    const px=(x+.5)*tileW-w/2,pz=(z+.5)*tileD-d/2;
+    const width=tileW*(.88+rng()*.08),depth=tileD*(.84+rng()*.09);
+    const turn=(rng()-.5)*.108;
+    if(fits&&!fits(px,pz,Math.hypot(width,depth)/2))continue;
+    const slab=cube(p,material,px,top-thickness/2,pz,width,thickness,depth);
     if(subdivide)slab.geometry=pavingSlab;
-    slab.rotation.y=(rng()-.5)*.108;
+    slab.rotation.y=turn;
   }
 }
 
@@ -313,10 +345,16 @@ export function road(p,id) {
       }
     }
   } else {
-    const surface=item.sidewalkOf??id;
+    const surface=item.cornerOf??item.sidewalkOf??id;
     const material={dirt:'straw',gravel:'patio',paving:'mortar',cobbles:'darkStone',walkway:'timber'}[surface];
-    const substrate=cube(p,material,0,.014,0,w,.052,d);
-    substrate.geometry=item.sidewalkOf?sidewalkSubstrate:roadSubstrate;
+    if(item.cornerOf){
+      const substrate=new THREE.Mesh(curvedRoadSubstrate,materials[material]);
+      substrate.receiveShadow=true;
+      p.add(substrate);
+    }else{
+      const substrate=cube(p,material,0,.014,0,w,.052,d);
+      substrate.geometry=item.sidewalkOf?sidewalkSubstrate:roadSubstrate;
+    }
     if(surface==='walkway'){
       const boards=8;
       for(let i=0;i<boards;i++){
@@ -325,11 +363,13 @@ export function road(p,id) {
       }
     } else if(surface==='cobbles'||surface==='paving'){
       const size=surface==='cobbles'?.4:item.sidewalkOf?.5:1;
-      stoneSlabs(p,w,d,Math.round(w/size),Math.round(d/size),.0745,rng,surface==='paving');
+      stoneSlabs(p,w,d,Math.round(w/size),Math.round(d/size),.0745,rng,surface==='paving',item.cornerOf?fitsRoadCurve:undefined);
     } else for(let i=0;i<w*d*5;i++){
       const radius=.029+rng()*(surface==='gravel'?.065:.039);
+      const x=(rng()-.5)*(w-.09),z=(rng()-.5)*(d-.09);
+      if(item.cornerOf&&!fitsRoadCurve(x,z,radius))continue;
       ball(p,surface==='dirt'?(i%2?'soil':'hay'):(i%3?'lightStone':'mortar'),
-        (rng()-.5)*(w-.09),.038,(rng()-.5)*(d-.09),radius,.019,radius*.71);
+        x,.038,z,radius,.019,radius*.71);
     }
   }
 }

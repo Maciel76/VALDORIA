@@ -1,6 +1,6 @@
-import { catalogue } from './catalog.js';
+import { catalogue,quickRoadTypes } from './catalog.js';
 import { constructionCost } from './economy-rules.js';
-import { fixedRotation, snapPlacement, getLineCandidate, linePositions, gates, containsPoint, footprint,
+import { fixedRotation, snapPlacement, getLineCandidate, getQuickRoadLine, linePositions, gates, containsPoint, footprint,
   foundationSlopeError, foundationSlopeTarget, landscapeBlocked, landscapeObstacles } from './geometry.js';
 import { edit } from './kingdom.js';
 import { fortificationLevel,isFixedFortification,isVillageGate } from './fortifications.js';
@@ -25,12 +25,13 @@ export class Editor {
     return this.view?.navigation.mode==='walk'?this.view.navigation.position:null;
   }
   get grading() { return this.placement?.type==='terrainSlope'; }
+  get quickRoad() { return this.placement?.line&&quickRoadTypes.has(this.placement.type); }
   select(id) {
     this.selected=this.state.objects.find(object=>object.id===id) ??
       (validWaterGateId(id)?waterGates(this.state).find(gate=>gate.id===id):null) ?? null;
     this.selectedObstacle=this.selected||this.readOnly?null:this.view?.terrain?.obstacleAt(id)??null;
     this.view?.markObject(this.selection,Boolean(this.selectedObstacle));
-    this.hud.showSelection(this.selection,Boolean(this.selectedObstacle),this.readOnly);
+    this.hud.showSelection(this.state,this.selection,Boolean(this.selectedObstacle),this.readOnly);
     if(this.selection)this.hud.positionSelection(this.view?.projectSelection());
   }
   get selection() { return this.selected??this.selectedObstacle; }
@@ -76,14 +77,16 @@ export class Editor {
   clearTerrain() {
     const area=this.clearing?.plot;
     const plots=area?[area]:this.detail?.clearPlots;
-    if(!plots?.length)return;
-    const ids=new Set();
-    for(const plot of plots)for(const point of landscapeObstacles(this.state,plot))ids.add(point.id);
+    const rocks=this.quickRoad?this.detail?.clearRocks:null;
+    if(!plots?.length&&!rocks?.length)return;
+    const ids=new Set(rocks);
+    for(const plot of plots??[])for(const point of landscapeObstacles(this.state,plot))ids.add(point.id);
     if(!this.apply({kind:'clear-landscape',ids:[...ids]}))return;
     if(area)this.cancel();
     else this.updatePreview();
     this.view.canvas.focus({preventScroll:true});
-    this.hud.notify('Terreno limpo. Você já pode construir no local.');
+    this.hud.notify(rocks?.length?`Pedras removidas. Marque o ${this.placement.anchor?'fim':'início'} da estrada.`:
+      'Terreno limpo. Você já pode construir no local.');
   }
   startPlacement(type, object=null) {
     if(!this.view||isFixedFortification(object)||type==='villageWall'||(!object&&!catalogue[type]?.purchasable))return;
@@ -92,7 +95,8 @@ export class Editor {
     const point=object ? {x:object.x,z:object.z} : this.player ?
       {x:this.player.x-Math.sin(this.view.navigation.yaw)*8,z:this.player.z-Math.cos(this.view.navigation.yaw)*8} :
       {x:18,z:18};
-    this.placement={type,rotation:object?.rotation??(type==='riverBridge'?1:0),point:null,line:false,repeat:!object,anchor:null,move:object};
+    this.placement={type,rotation:object?.rotation??(type==='riverBridge'?1:0),point:null,
+      line:!object&&quickRoadTypes.has(type),repeat:!object,anchor:null,move:object};
     if(this.grading)this.updatePreview();
     else this.aim(point);
     this.hud.toggleCatalogue(false);
@@ -129,7 +133,7 @@ export class Editor {
     this.aim({x:entry.point.x+x*step,z:entry.point.z+z*step});
   }
   rotate(sign) {
-    if(this.grading)return;
+    if(this.grading||this.quickRoad)return;
     if(this.placement){
       this.placement.rotation=fixedRotation(this.placement.rotation+sign);
       this.placement.anchor=null;
@@ -139,7 +143,7 @@ export class Editor {
     }
   }
   setLine() {
-    if(!this.placement||!catalogue[this.placement.type].line)return;
+    if(!this.placement||this.placement.move||!catalogue[this.placement.type].line)return;
     this.placement.line=!this.placement.line;
     this.placement.anchor=null;
     this.updatePreview();
@@ -172,6 +176,15 @@ export class Editor {
       return;
     }
     if(!entry?.point)return;
+    if(this.quickRoad){
+      const result=getQuickRoadLine(this.state,entry.type,entry.anchor??entry.point,entry.point);
+      const reason=result.reason||(entry.anchor&&!result.points.length?'O traçado já tem estrada.':
+        this.state.gold<result.total?'Moedas insuficientes.':'');
+      this.detail={points:result.points,cost:result.total,reason,clearPlots:[],clearRocks:result.clearRocks};
+      this.view?.setPreview(result.points,{type:entry.type},result.failures.map(failed=>failed||this.state.gold<result.total));
+      this.hud.showPlacement(entry,this.detail);
+      return;
+    }
     const item=catalogue[entry.type];
     const points=entry.line && entry.anchor ? linePositions(item,entry.anchor,entry.point,entry.rotation) : [{...entry.point,rotation:entry.rotation}];
     const options={player:this.player,ignore:entry.move?.id,moving:entry.move};
@@ -197,7 +210,7 @@ export class Editor {
     const entry=this.placement;
     if(!entry||!this.detail)return;
     if(this.detail.reason){
-      if(this.detail.clearPlots.length){
+      if(this.detail.clearPlots.length||this.detail.clearRocks?.length){
         entry.hold=true;
         this.hud.showPlacement(entry,this.detail);
       }
@@ -213,7 +226,9 @@ export class Editor {
     }
     if(entry.line&&!entry.anchor){entry.anchor={...entry.point};this.updatePreview();return;}
     const points=this.detail.points.map(point=>({...point,type:entry.type}));
-    const result=this.apply(entry.move ? {kind:'move',id:entry.move.id,...points[0]} : {kind:'place',points});
+    const action=this.quickRoad?{kind:'buy-road-line',type:entry.type,from:entry.anchor,to:entry.point}:
+      entry.move?{kind:'move',id:entry.move.id,...points[0]}:{kind:'place',points};
+    const result=this.apply(action);
     if(!result)return;
     if(entry.move) {
       const id=entry.move.id;

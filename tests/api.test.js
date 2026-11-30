@@ -10,6 +10,7 @@ import { MongoClient } from 'mongodb';
 import { createApi } from '../server/api.js';
 import { makeKingdom } from '../src/world/demo.js';
 import { validatedKingdom } from '../src/core/kingdom.js';
+import { buildingLevels } from '../src/core/economy-rules.js';
 import { onAtlasLand } from '../src/world/atlas-geography.js';
 
 async function isolated(env, callback) {
@@ -51,6 +52,11 @@ test('admin protege, valida e publica a economia com controle de revisão',async
       assert.equal(revision,0);
       assert.equal((await send(route,'PUT',token,{revision,rules:{...rules,harvestSeconds:0}})).status,400);
       rules.starterGold=3200;
+      rules.residentFood=3;
+      rules.troopFood.recruit=4;
+      rules.buildings.hut=buildingLevels('hut',rules).slice(0,2);
+      rules.buildings.hut[0].publicOrder=-25000;
+      rules.buildings.hut[1].publicOrder=40000;
       const changes=await Promise.all([send(route,'PUT',token,{revision,rules}),send(route,'PUT',token,{revision,rules})]);
       assert.deepEqual(changes.map(change=>change.status).sort(),[200,409]);
       assert.equal((await send('/economy','PUT',token,{revision:1,rules})).status,405);
@@ -59,6 +65,9 @@ test('admin protege, valida e publica a economia com controle de revisão',async
       const result=await send('/economy');
       assert.equal(result.revision,1);
       assert.equal(result.rules.starterGold,3200);
+      assert.equal(result.rules.residentFood,3);
+      assert.equal(result.rules.troopFood.recruit,4);
+      assert.deepEqual(result.rules.buildings.hut.map(level=>level.publicOrder),[-25000,40000]);
       assert.equal((await send(route,'GET','invalid')).status,401);
     });
   }finally{await rm(directory,{recursive:true,force:true});}

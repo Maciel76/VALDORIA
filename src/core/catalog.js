@@ -9,7 +9,15 @@ const sidewalks = [
   ['sidewalkSteps','Calçada com degraus',16,'paving']
 ];
 const sidewalkSurfaces=new Map(sidewalks.map(([id,,,surface])=>[id,surface]));
-export const terrainPaving = new Set(['dirt','cobbles','gravel','paving',...sidewalkSurfaces.keys()]);
+export const quickRoadTypes = new Set(['dirt','cobbles','gravel','paving']);
+const roadCorners = [
+  ['dirtCorner','Curva de terra batida',8,'dirt'],
+  ['cobblesCorner','Curva de pedras',13,'cobbles'],
+  ['gravelCorner','Curva de cascalho',10,'gravel'],
+  ['pavingCorner','Curva de lajes',15,'paving']
+];
+const cornerSurfaces=new Map(roadCorners.map(([id,,,surface])=>[id,surface]));
+export const terrainPaving = new Set([...quickRoadTypes,...sidewalkSurfaces.keys(),...cornerSurfaces.keys()]);
 
 export const categories = [
   ['housing', 'Moradias', 'house'], ['trade', 'Comércio e produção', 'store'],
@@ -34,7 +42,8 @@ const byCategory = {
     ['smith','Ferraria',270,9,8,'Forja aberta com bigorna, braseiro e bancada.',0,5],
     ['bakery','Padaria',215,8,7,'Forno de pedra e balcão de pães. As melhorias acrescentam fornos, alas e uma galeria.',0,4],
     ['market','Mercado',290,13,11,'Feira de barracas que se transforma em um grande mercado coberto conforme recebe melhorias.',0,9],
-    ['sawmill','Serraria',315,11,9,'Estrutura aberta com serra e pilhas de troncos.',0,6],
+    ['sawmill','Serraria',315,11,9,'Estrutura aberta que transforma troncos em madeira a cada ciclo.',0,6],
+    ['quarry','Pedreira',360,12,10,'Extrai e corta blocos de pedra a cada ciclo.',0,6],
     ['windmill','Moinho de vento',420,9,9,'Moinho de pás giratórias, do posto de madeira à torre imperial com seis pás.',0,5],
     ['watermill','Moinho d’água',460,11,10,'Moinho de roda lateral para a margem do rio, com melhorias de comportas e aquedutos.',0,6],
     ['barn','Celeiro Real',235,10,8,'Armazena alimentos produzidos no reino. A capacidade dobra a cada nível.',0,4],
@@ -79,7 +88,8 @@ const byCategory = {
     ['terrainSlope','Talude natural',45,0,0,'Clique no pé de uma base elevada para criar uma descida de terra que acompanha o tamanho da calçada e o relevo ao redor.'],
     ...sidewalks.map(([id,name,price])=>[id,name,price,1,2,id==='sidewalkSteps'
       ? 'Degraus de pedra que se ajustam à inclinação. Gire a peça para acompanhar a descida.'
-      : 'Peça estreita que acompanha a descida e encaixa junto às ruas e outras calçadas.'])
+      : 'Peça estreita que acompanha a descida e encaixa junto às ruas e outras calçadas.']),
+    ...roadCorners.map(([id,name,price])=>[id,name,price,2,2,'Curva arredondada de 90°. Gire a peça para encaixar nas duas pontas da estrada.'])
   ],
   decor: [
     ['bench','Banco de madeira',20,2,0.6,'Assento com pés de ferro.'],
@@ -138,9 +148,10 @@ export const catalogue = Object.fromEntries(categories.flatMap(({ id: category }
   byCategory[category].map(([id,name,price,w,d,description,homes=0,jobs=0], index) => [id,{
     id, name, price, w, d, description, homes, jobs, category, index,
     sidewalkOf: sidewalkSurfaces.get(id),
+    cornerOf: cornerSurfaces.get(id),
     treads: id==='sidewalkSteps'?8:0,
     purchasable: !retiredWallPieces.has(id),
-    line: terrainPaving.has(id)||['walkway','wall','lowWall','palisade'].includes(id),
+    line: (terrainPaving.has(id)&&!cornerSurfaces.has(id))||['walkway','wall','lowWall','palisade'].includes(id),
     grid: sidewalkSurfaces.has(id) ? 1 : category === 'roads' && !bridges.has(id) ? 2 : category === 'walls' ? 0.5 :
       ['decor','green','lights','banners'].includes(category) ? 0.25 : 1,
     support: ['roads','decor','green','lights','banners'].includes(category)

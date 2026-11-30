@@ -9,6 +9,18 @@ const outlet=[[121,-37],[109,-27],[96,-12],[86,-3],[null,7]];
 const channelWidth=3.6;
 export const lakeCenter={x:125,z:-63};
 export const lakeIntake={x:82,z:-114.13};
+
+export const westLakeCenter={x:-76,z:128};
+export const westLakeSurfaceBounds={minX:-136,maxX:-18,minZ:76,maxZ:176};
+
+export function westLakeDistance(x,z){
+  if(x<-155||x>4||z<57||z>198)return Infinity;
+  const along=(z-westLakeCenter.z)/43;
+  const bend=18*along-10*along*along;
+  const across=(x-westLakeCenter.x-bend)/(47-4*Math.max(-1,Math.min(1,along)));
+  const shore=1.25*Math.sin(x*.17+z*.12)+.7*Math.cos(z*.25-x*.08);
+  return (Math.hypot(across,along)-1)*43+shore;
+}
 const resolveX=(x,z,seed)=>x??riverX(z,seed);
 export const lakeChannels=seed=>[inlet,outlet].map(path=>path.map(([x,z])=>[resolveX(x,z,seed),z]));
 
@@ -24,10 +36,11 @@ function channelDistance(x,z,points,seed){
   return distance-channelWidth;
 }
 
-// Negative inside the connected river, channels and lake.
+// Negative in the two lakes, the connecting channels or the river.
 export function waterDistance(x,z,seed){
   const river=Math.abs(x-riverX(z,seed))-riverWidth(z)*.47;
-  if(x<28||x>174||z<-141||z>20)return river;
+  if(x<28)return Math.min(river,westLakeDistance(x,z));
+  if(x>174||z<-141||z>20)return river;
   const dx=x-lakeCenter.x,dz=z-lakeCenter.z;
   const lake=(Math.hypot((dx+.19*dz)/35,(dz-.13*dx)/30)-1)*30
     +1.35*Math.sin(x*.18+z*.11)+.75*Math.sin(z*.29);

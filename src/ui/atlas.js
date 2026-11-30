@@ -1,10 +1,10 @@
 import { drawAtlas } from './atlas-art.js';
 import { escapeHTML } from './html.js';
-import { icon, refreshIcons } from './icons.js';
+import { icon } from './icons.js';
 
 const castleTypes = new Set(['stockade','keep','squareTower','roundTower']);
 const searchText = text => text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{M}/gu,'');
-const preview = type => castleTypes.has(type) ? `<img src="/castelos/${type}.webp" alt="" decoding="async">` : icon('flag');
+const preview = (type, fallback='flag') => castleTypes.has(type) ? `<img src="/castelos/${type}.webp" alt="" decoding="async">` : icon(fallback);
 const matches = (entry,query) => [entry.name,entry.alias].some(value=>searchText(value).includes(query));
 
 export class Atlas {
@@ -57,7 +57,6 @@ export class Atlas {
         account ? '<a class="portal-button" href="/">Abrir meu reino</a>' :
         canManage ? '<a class="portal-button" href="/login.html?voltar=mapa">Entrar para colocar meu reino no mapa</a>' : '';
     }
-    refreshIcons();
   }
 
   focus(id, scroll=false) {
@@ -94,7 +93,7 @@ export class Atlas {
       const name=escapeHTML(entry.name);
       return `<button type="button" data-focus="${escapeHTML(entry.id)}" class="map-pin ${type}"
         style="left:${entry.x*100}%;top:${entry.y*100}%" aria-label="${name}" title="${name}">
-        ${preview(entry.preview)}<span class="pin-name" aria-hidden="true">${name}</span>
+        ${preview(entry.preview,'map-pin')}<span class="pin-name" aria-hidden="true">${name}</span>
       </button>`;
     }).join('');
     this.focus(this.selected);
@@ -102,6 +101,5 @@ export class Atlas {
       const container=fromMap?this.markers:this.list;
       [...container.querySelectorAll('[data-focus]')].find(button=>button.dataset.focus===retained)?.focus({preventScroll:true});
     }
-    refreshIcons();
   }
 }

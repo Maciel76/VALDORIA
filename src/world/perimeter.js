@@ -75,12 +75,12 @@ export function villageGatePositions(territory) {
   };
 }
 
-export function villageWallSections(state) {
+export function villageWallSections(state,planned=false) {
   const wall=state.objects.find(isVillageWall);
-  if(!wall)return [];
+  if(!wall&&!planned)return [];
   const territory=state.territory,lots=usesLots(territory);
   const key=lots?territory.lots:directions.map(direction=>territory[direction]).join(',');
-  const level=fortificationLevel(wall);
+  const level=wall?fortificationLevel(wall):1;
   const previous=cache.get(state);
   if(previous?.key===key&&previous.level===level&&previous.seed===state.seed)return previous.sections;
 
@@ -214,6 +214,10 @@ export function villageWallSections(state) {
   }
   cache.set(state,{key,level,seed:state.seed,sections});
   return sections;
+}
+
+export function villagePalisadeCount(state,planned=false){
+  return villageWallSections(state,planned).filter(piece=>piece.type==='wall').length;
 }
 
 export function waterGates(state) {

@@ -14,7 +14,7 @@ import { KingdomCamera } from './camera.js';
 import { blockedAt,CollisionGrid,WalkSurfaces } from './walk.js';
 import { Traffic } from './traffic.js';
 import { createStaticBatches,staticMeshes } from './static-batches.js';
-import { drapePaving,makeFoundationSlope,sidewalkStepMaterial,steppedSidewalkGeometry } from './foundation-slope.js';
+import { drapePaving,makeFoundationSlope,makeSlopeChunk,slopeChunkSize,sidewalkStepMaterial,steppedSidewalkGeometry } from './foundation-slope.js';
 import { fortificationWallHeight,makeModel,modelKey,sealFor,template } from '../models/library.js';
 import { animateModel,tracks } from '../models/animation.js';
 import { group } from '../models/kit.js';
@@ -110,7 +110,7 @@ export class WorldView {
     this.wallSelection=new THREE.LineSegments(new THREE.BufferGeometry(),lineSelect);
     this.wallSelection.renderOrder=3;this.wallSelection.visible=false;this.hud.add(this.wallSelection);
     this.traffic=new Traffic(this.scene,(...args)=>this.blocked(...args));
-    this.drawables=new Map();this.roadBatches=new Map();this.staticBatches=new Map();
+    this.drawables=new Map();this.roadBatches=new Map();this.staticBatches=new Map();this.slopeBatches=new Map();
     this.motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
     this.reduced=this.motionPreference.matches;
     this.motionPreference.addEventListener('change',event=>{this.reduced=event.matches;});
@@ -282,7 +282,9 @@ export class WorldView {
     if(!object||object.landscaped)return;
     const foundation=buildingFoundation(object,this.state.seed,this.state.territory);
     if(!foundation?.visible)return;
-    this.slopePreview=makeFoundationSlope(foundation,this.state,failed?badGhost:ghostMaterial);
+    const neighbors=this.state.objects.filter(candidate=>candidate.landscaped&&candidate.id!==object.id)
+      .map(candidate=>buildingFoundation(candidate,this.state.seed,this.state.territory)).filter(slope=>slope?.visible);
+    this.slopePreview=makeFoundationSlope(foundation,this.state,failed?badGhost:ghostMaterial,neighbors);
     this.preview.add(this.slopePreview);
   }
   disposeSlopePreview() {
@@ -302,8 +304,8 @@ export class WorldView {
       const foundation=buildingFoundation(object,seed,territory);
       const y=foundation?.base??objectHeight(object,objects,seed,territory);
       const mark=new THREE.Line(edgeGeometry,failed[i]?lineInvalid:lineValid);
-      const item=catalogue[type];mark.scale.set(item.w,1,item.d);mark.position.set(point.x,y+.12,point.z);
-      mark.rotation.y=angleOf(point.rotation);mark.renderOrder=3;this.preview.add(mark);
+      const item=catalogue[type];mark.scale.set(item.w,1,item.d);mark.position.set(object.x,y+.12,object.z);
+      mark.rotation.y=angleOf(object.rotation);mark.renderOrder=3;this.preview.add(mark);
       if(reuse && i!==0 && i!==points.length-1)continue;
       if(terrainPaving.has(type)){
         this.previewPaving(object,source,failed[i]?badGhost:ghostMaterial);
@@ -315,7 +317,7 @@ export class WorldView {
         if(object.isPointLight)object.visible=false;
       });
       if(foundation?.visible)positionFoundation(addFoundation(ghost,failed[i]?badGhost:ghostMaterial),foundation);
-      ghost.position.set(point.x,y,point.z);ghost.rotation.y=angleOf(point.rotation);
+      ghost.position.set(object.x,y,object.z);ghost.rotation.y=angleOf(object.rotation);
       this.preview.add(ghost);
     }
   }
@@ -353,7 +355,7 @@ export class WorldView {
       marker.scale.set(w,1,d);marker.renderOrder=3;
       this.moving={id:object.id,entry,model,marker};
       if(entry){
-        if(entry.slope)entry.slope.visible=false;
+        if(object.landscaped)this.batchSlopes();
         this.finishConstruction(entry);
         entry.birth=null;
         for(const mesh of entry.staticMeshes)mesh.visible=true;
@@ -395,7 +397,6 @@ export class WorldView {
     const {id,entry,model}=this.moving;
     this.moving=null;
     if(entry){
-      if(entry.slope)entry.slope.visible=true;
       const placed=this.state.objects.find(object=>object.id===id);
       if(placed){
         model.position.set(placed.x,entry.y,placed.z);
@@ -406,6 +407,7 @@ export class WorldView {
         }
         this.root.add(model);
       }
+      this.batchSlopes();
       this.batchBuildings();
     }else this.batchRoads();
     this.renderer.shadowMap.needsUpdate=true;
@@ -487,7 +489,6 @@ export class WorldView {
   }
   drop(entry) {
     entry.model.removeFromParent();
-    if(entry.slope){entry.slope.removeFromParent();entry.slope.geometry.dispose();}
     if(entry.foundation&&entry.foundation.geometry!==foundationGeometry)entry.foundation.geometry.dispose();
     for(const {kind,node} of entry.motion){
       if(kind==='wave')node.geometry.dispose();
@@ -601,14 +602,6 @@ export class WorldView {
       }
       entry.y=y;entry.open=object.open;
       const layout=[object.id,entry.modelKey,object.x,y,object.z,object.rotation,object.span,pierScale,foundation?.bottom,foundation?state.seed:''].join(',');
-      const slopeLayout=object.landscaped&&foundation?.visible?
-        layout+'/'+this.terrain.groundKey+'/'+gradingLots(state.territory,foundation.plot,foundation.run+1):null;
-      if(entry.slopeLayout!==slopeLayout){
-        if(entry.slope){entry.slope.removeFromParent();entry.slope.geometry.dispose();}
-        entry.slope=slopeLayout?makeFoundationSlope(foundation,state):null;
-        entry.slopeLayout=slopeLayout;
-        if(entry.slope){entry.slope.visible=object.id!==this.moving?.id;this.root.add(entry.slope);}
-      }
       if(foundation&&entry.layout!==layout){
         positionFoundation(entry.foundation,foundation,object,state.seed);
         entry.foundationVisible=foundation.visible;
@@ -620,6 +613,7 @@ export class WorldView {
       if(entry.birth!=null&&!entry.stage)this.beginConstruction(entry);
       this.atmosphere.mark(entry.model);
     }
+    this.batchSlopes();
     this.batchRoads();
     this.batchBuildings();
     if(this.moving)this.positionMovePreview();
@@ -635,6 +629,44 @@ export class WorldView {
     this.traffic.update(this.state,false,this.reduced,this.routeTerrainChanged);
     this.routesPending=false;
     this.routeTerrainChanged=false;
+  }
+  batchSlopes() {
+    const {objects,seed,territory}=this.state;
+    const chunks=new Map();
+    for(const object of objects){
+      if(!object.landscaped||object.id===this.moving?.id)continue;
+      const slope=buildingFoundation(object,seed,territory);
+      if(!slope?.visible)continue;
+      const {plot,run}=slope;
+      const reachX=plot.w/2+run+.4,reachZ=plot.d/2+run+.4;
+      for(let col=Math.floor((plot.x-reachX)/slopeChunkSize);col<=Math.floor((plot.x+reachX)/slopeChunkSize);col++){
+        for(let row=Math.floor((plot.z-reachZ)/slopeChunkSize);row<=Math.floor((plot.z+reachZ)/slopeChunkSize);row++){
+          const key=`${col},${row}`;
+          if(!chunks.has(key))chunks.set(key,{col,row,slopes:[]});
+          chunks.get(key).slopes.push(slope);
+        }
+      }
+    }
+    const dispose=batch=>{
+      if(!batch?.mesh)return;
+      batch.mesh.removeFromParent();
+      batch.mesh.geometry.dispose();
+    };
+    for(const [id,batch] of this.slopeBatches){
+      if(chunks.has(id))continue;
+      dispose(batch);
+      this.slopeBatches.delete(id);
+    }
+    for(const [id,{col,row,slopes}] of chunks){
+      const w=slopeChunkSize;
+      const layout=this.terrain.groundKey+'/'+gradingLots(territory,{x:(col+.5)*w,z:(row+.5)*w,w,d:w},2);
+      const saved=this.slopeBatches.get(id);
+      if(saved?.layout===layout&&slopes.length===saved.slopes.length&&slopes.every((slope,index)=>slope===saved.slopes[index]))continue;
+      dispose(saved);
+      const mesh=makeSlopeChunk(col,row,slopes,this.state);
+      if(mesh)this.root.add(mesh);
+      this.slopeBatches.set(id,{layout,slopes,mesh});
+    }
   }
   batchBuildings() {
     const regions=new Map();
@@ -688,7 +720,7 @@ export class WorldView {
       const slopes=roads.map(o=>draped?this.surfaces.get(o.x,o.z).filter(object=>object.landscaped):[]);
       const how=roads.map((o,i)=>[o.x,o.z,o.rotation,
         slopes[i].length?gradingLots(this.state.territory,footprint(o),1):'',
-        ...slopes[i].map(s=>[s.id,s.x,s.z,s.rotation].join(','))].join(','))
+        ...slopes[i].map(s=>[s.id,s.x,s.z,s.rotation,buildingLevel(s)].join(','))].join(','))
         .join('|')+'/'+this.terrain.groundKey;
       const saved=this.roadBatches.get(id);
       if(saved?.key===how)continue;

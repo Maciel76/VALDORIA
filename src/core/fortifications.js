@@ -33,7 +33,7 @@ export function defaultFortificationUpgradeCost(type,level) {
 export function fortificationUpgradeCost(object) {
   const role=fortificationRole(object);
   const level=fortificationLevel(object);
-  if(!role||!Object.hasOwn(fixedLevelCosts,object.type)||
+  if(!role||isVillageWall(object)||!Object.hasOwn(fixedLevelCosts,object.type)||
      (object.type==='cityGate'&&!isVillageGate(object))||level>=maxFortificationLevel(object))return null;
   return configuredBuildingLevel(object.type,level+1)?.cost??defaultFortificationUpgradeCost(object.type,level);
 }

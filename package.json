@@ -15,7 +15,6 @@
   "dependencies": {
     "three": "0.183.2",
     "mongodb": "6.21.0",
-    "lucide": "0.577.0",
     "@fontsource-variable/crimson-pro": "5.2.8",
     "@fontsource-variable/dm-sans": "5.2.8"
   },

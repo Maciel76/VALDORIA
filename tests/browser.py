@@ -144,7 +144,8 @@ def assert_no_errors(issues):
 def offline(browser, address):
     context, page, issues = open_page(browser, address)
     page.clock.set_fixed_time(datetime.now(timezone.utc))
-    expect(page.locator("#gold")).to_have_text("1.500")
+    expect(page.locator("#gold")).to_have_text("1,5k")
+    expect(page.locator("#gold")).to_have_attribute("title", "1.500")
     expect(page.locator("#people")).to_have_text("12")
     action(page, "missions", ".dock").click()
     expect(page.locator("#mission-active-title")).to_have_text("A sede do reino")
@@ -164,8 +165,10 @@ def offline(browser, address):
     page.mouse.click(530 - 6 / scale, available / 2 + 30 / scale)
     expect(picker).to_have_value("-1,2")
     picker.select_option("0,2")
+    expect(action(page, "expand", "#panel")).to_contain_text("806 ouro")
+    expect(page.locator(".territory-price")).to_contain_text("6 trechos de nível 1 × 31 ouro")
     action(page, "expand", "#panel").click()
-    expect(page.locator("#gold")).to_have_text("880")
+    expect(page.locator("#gold")).to_have_text("694")
     expect(page.locator("#panel")).to_be_visible()
     expect(picker).to_have_value("")
     expect(action(page, "expand", "#panel")).to_be_disabled()
@@ -174,25 +177,21 @@ def offline(browser, address):
     scale = max(72 / (1060 - 24), 84 / (available - 24))
     page.mouse.click(530 + 6 / scale, available / 2 + 36 / scale)
     expect(picker).to_have_value("0,3")
-    expect(action(page, "expand", "#panel")).to_contain_text("730 ouro")
-    action(page, "expand", "#panel").click()
-    expect(page.locator("#gold")).to_have_text("150")
-    expect(page.locator("#panel")).to_be_visible()
-    picker.select_option("0,4")
+    expect(action(page, "expand", "#panel")).to_contain_text("916 ouro")
     expect(action(page, "expand", "#panel")).to_be_disabled()
     expect(page.locator(".territory-balance")).to_contain_text("Saldo insuficiente")
     page.keyboard.press("Escape")
     expect(page.locator("#panel")).not_to_be_visible()
     page.wait_for_function(f"""async () => {{
         const realm=await ({READ_SAVED})('own');
-        return realm?.territory.lots.includes('0,3')&&realm.objects.some(object=>object.id==='per-4'&&object.z===48);
+        return realm?.territory.lots.includes('0,2')&&realm.objects.some(object=>object.id==='per-4'&&object.z===36);
     }}""")
     page.reload(wait_until="networkidle")
     page.locator("#app[data-ready=true]").wait_for(timeout=45000)
-    assert stored(page, "own")["territory"]["lots"] == ["0,2", "0,3"]
+    assert stored(page, "own")["territory"]["lots"] == ["0,2"]
 
     # Exercise saved realms that predate the parcel layout through their normal entry points.
-    legacy = {**starter, "gold": 5000, "territory": dict.fromkeys(("north", "east", "south", "west"), 0),
+    legacy = {**starter, "gold": 100000, "territory": dict.fromkeys(("north", "east", "south", "west"), 0),
               "objects": [starter["objects"][0]]}
     page.evaluate("""state => new Promise((resolve, reject) => {
         const open=indexedDB.open('reino-valdoria-saves',1);
@@ -206,7 +205,7 @@ def offline(browser, address):
     })""", legacy)
     page.reload(wait_until="networkidle")
     page.locator("#app[data-ready=true]").wait_for(timeout=45000)
-    expect(page.locator("#gold")).to_have_text("5.000")
+    expect(page.locator("#gold")).to_have_text("100k")
     saved = stored(page, "own")
     assert not any(obj["type"] in ("villageWall", "cityGate") for obj in saved["objects"])
     expect(action(page, "fortifications", ".camera-tools")).not_to_be_visible()
@@ -226,6 +225,7 @@ def offline(browser, address):
     page.locator('[data-category="walls"]').click()
     page.locator('[data-item="villageWall"]').click()
     expect(page.get_by_role("dialog", name="Construir muralha da vila")).to_be_visible()
+    expect(action(page, "buy-village-wall", "#panel")).to_contain_text("10.385")
     action(page, "buy-village-wall", "#panel").click()
     expect(page.locator("#selection h3")).to_have_text("Muralha da vila")
     expect(page.locator("#placement")).not_to_be_visible()
@@ -241,6 +241,7 @@ def offline(browser, address):
     page.locator('#panel [data-value="village-wall"]').click()
     expect(page.locator("#selection h3")).to_have_text("Muralha da vila")
     expect(action(page, "move", "#selection")).to_have_count(0)
+    expect(action(page, "upgrade-walls", "#selection")).to_contain_text("12.708")
     action(page, "upgrade-walls", "#selection").click()
     expect(page.locator("#selection small")).to_have_text("Nível 2")
     expect(action(page, "upgrade-walls", "#selection")).to_contain_text("Nível 3")
@@ -304,23 +305,23 @@ def offline(browser, address):
     page.mouse.move(580, 360, steps=3)
     page.mouse.move(530, 360, steps=3)
     page.mouse.up()
-    expect(page.locator("#gold")).to_have_text("5.000")
+    expect(page.locator("#gold")).to_have_text("5k")
     action(page, "overview", ".camera-tools").click()
     page.mouse.click(530, 360)
-    expect(page.locator("#gold")).to_have_text("4.890")
+    expect(page.locator("#gold")).to_have_text("4,89k")
     expect(page.locator("#people")).to_have_text("3")
     page.mouse.click(530, 360)
     expect(page.locator("#toast")).to_have_text("A área está ocupada.")
-    expect(page.locator("#gold")).to_have_text("4.890")
+    expect(page.locator("#gold")).to_have_text("4,89k")
     page.mouse.click(650, 360)
-    expect(page.locator("#gold")).to_have_text("4.780")
+    expect(page.locator("#gold")).to_have_text("4,78k")
     expect(page.locator("#people")).to_have_text("6")
     expect(page.locator("#catalogue")).not_to_be_visible()
     expect(page.locator("#placement")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator("#placement")).not_to_be_visible()
     action(page, "undo", ".dock").click()
-    expect(page.locator("#gold")).to_have_text("4.890")
+    expect(page.locator("#gold")).to_have_text("4,89k")
     page.wait_for_function("""
       async () => {
         const db = await new Promise(resolve => {
@@ -361,7 +362,7 @@ def offline(browser, address):
     page.mouse.click(650, 360)
     expect(page.locator("#toast")).to_have_text("Construção movida.")
     expect(page.locator("#placement")).not_to_be_visible()
-    expect(page.locator("#gold")).to_have_text("4.890")
+    expect(page.locator("#gold")).to_have_text("4,89k")
     page.mouse.click(530, 360)
     expect(page.locator("#selection")).not_to_be_visible()
     page.mouse.click(650, 360)
@@ -379,7 +380,7 @@ def offline(browser, address):
     expect(page.locator("#people")).to_have_text("3")
 
     action(page, "undo", ".dock").click()
-    expect(page.locator("#gold")).to_have_text("5.000")
+    expect(page.locator("#gold")).to_have_text("5k")
 
     catalogue_button.click()
     page.locator('[data-category="walls"]').click()
@@ -387,14 +388,14 @@ def offline(browser, address):
     page.locator('[data-item="palisade"]').click()
     action(page, "line", "#placement").click()
     page.mouse.click(530, 360)
-    expect(page.locator("#gold")).to_have_text("5.000")
+    expect(page.locator("#gold")).to_have_text("5k")
     page.locator(".world-canvas").focus()
     for _ in range(16):
         page.keyboard.press("ArrowRight")
     page.keyboard.press("Enter")
-    expect(page.locator("#gold")).to_have_text("4.907")
+    expect(page.locator("#gold")).to_have_text("4,91k")
     action(page, "undo", ".dock").click()
-    expect(page.locator("#gold")).to_have_text("5.000")
+    expect(page.locator("#gold")).to_have_text("5k")
 
     action(page, "territory", ".dock").click()
     expect(page.locator("#panel")).to_contain_text("faixa de terreno plano de 36 m")
@@ -403,11 +404,11 @@ def offline(browser, address):
     expect(east).to_have_attribute("aria-pressed", "true")
     expect(action(page, "expand", "#panel")).to_have_text("Comprar ao leste")
     page.keyboard.press("Escape")
-    expect(page.locator("#gold")).to_have_text("5.000")
+    expect(page.locator("#gold")).to_have_text("5k")
     assert stored(page, "empty")["territory"]["east"] == 0
     action(page, "territory", ".dock").click()
     action(page, "expand", "#panel").click()
-    expect(page.locator("#gold")).to_have_text("4.330")
+    expect(page.locator("#gold")).to_have_text("4,33k")
     expect(page.locator("#toast")).to_contain_text("Faixa de 36 m liberada")
     action(page, "settings", ".game-tools").click()
     action(page, "save", "#panel").click()
@@ -417,7 +418,7 @@ def offline(browser, address):
     action(page, "settings", ".game-tools").click()
     action(page, "saves", "#panel").click()
     page.locator('#panel [data-value="empty"]').click()
-    expect(page.locator("#gold")).to_have_text("4.330")
+    expect(page.locator("#gold")).to_have_text("4,33k")
     assert stored(page, "empty")["territory"]["north"] == 1
     action(page, "walk", ".dock").click()
     expect(page.locator("#crosshair")).to_be_visible()
@@ -513,14 +514,14 @@ def mobile_layout(browser, address):
     expect(page.locator("#placement")).to_be_visible()
     expect(page.locator("#catalogue")).not_to_be_visible()
     page.touchscreen.tap(195, 422)
-    expect(page.locator("#gold")).to_have_text("4.890")
+    expect(page.locator("#gold")).to_have_text("4,89k")
     page.touchscreen.tap(275, 422)
-    expect(page.locator("#gold")).to_have_text("4.780")
+    expect(page.locator("#gold")).to_have_text("4,78k")
     expect(page.locator("#placement")).to_be_visible()
     action(page, "cancel", "#placement").tap()
     expect(page.locator("#placement")).not_to_be_visible()
     action(page, "undo", ".dock").tap()
-    expect(page.locator("#gold")).to_have_text("4.890")
+    expect(page.locator("#gold")).to_have_text("4,89k")
     page.touchscreen.tap(195, 422)
     x, y = assert_radial_selection(page, "Casebre de palha")
     assert hypot(x-195, y-422) < 55

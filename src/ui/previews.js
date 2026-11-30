@@ -43,7 +43,7 @@ export function fillThumbnails(container) {
   const dialog=container.closest('dialog');
   const images=[...container.querySelectorAll('img[data-model]:not([src])')];
   thumbnailQueues.set(container,images);
-  const active=()=>dialog.open&&thumbnailQueues.get(container)===images;
+  const active=()=>container.isConnected&&(!dialog||dialog.open)&&thumbnailQueues.get(container)===images;
   const pulse=async()=>{
     if(!active()||!images.length)return;
     const image=images.shift();

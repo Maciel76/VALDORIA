@@ -5,7 +5,7 @@ import { BAND,terrainBounds,inWater,insideTerritory,outsideOriginalTerritory,ter
   landscapeCellKey,sceneryBands,sceneryFade,sceneryHeight,sceneryWaterDistance } from './terrain-data.js';
 import { group,cyl,ball } from '../models/kit.js';
 import { lotAt,lotRectangle,ownsLot,usesLots } from './lots.js';
-import { lakeChannels,lakeCenter } from './hydrology.js';
+import { lakeChannels,lakeCenter,westLakeSurfaceBounds } from './hydrology.js';
 
 const dummy=new THREE.Object3D(), color=new THREE.Color();
 export const turf=new THREE.MeshStandardMaterial({name:'grama do terreno',vertexColors:true,roughness:1});
@@ -192,12 +192,7 @@ waterMaterial.onBeforeCompile=shader=>{
 };
 // Clip the water plane to the same shoreline used by terrain and movement.
 function waterways(scene,edge,seed,territory) {
-  const minZ=edge.minZ-sceneryBands*BAND,maxZ=edge.maxZ+sceneryBands*BAND;
   const positions=[],shapes=[];
-  const row=z=>Array.from({length:78},(_,i)=>{
-    const x=24+i*2;
-    return {x,z,d:sceneryWaterDistance(x,z,seed,edge)};
-  });
   const triangle=(a,b,c)=>{
     const corners=[a,b,c],polygon=[];
     for(let i=0;i<3;i++){
@@ -215,17 +210,25 @@ function waterways(scene,edge,seed,territory) {
       }
     }
   };
-  let previous=row(minZ);
-  for(let z=minZ+2;z<=maxZ;z+=2){
-    const current=row(z);
-    for(let i=1;i<current.length;i++){
-      const a=previous[i-1],b=previous[i],c=current[i-1],d=current[i];
-      if(Math.min(a.d,b.d,c.d,d.d)>0)continue;
-      triangle(a,c,b);
-      triangle(b,c,d);
+  const meshWater=({minX,maxX,minZ,maxZ})=>{
+    const row=z=>Array.from({length:(maxX-minX)/2+1},(_,i)=>{
+      const x=minX+i*2;
+      return {x,z,d:sceneryWaterDistance(x,z,seed,edge)};
+    });
+    let previous=row(minZ);
+    for(let z=minZ+2;z<=maxZ;z+=2){
+      const current=row(z);
+      for(let i=1;i<current.length;i++){
+        const a=previous[i-1],b=previous[i],c=current[i-1],d=current[i];
+        if(Math.min(a.d,b.d,c.d,d.d)>0)continue;
+        triangle(a,c,b);
+        triangle(b,c,d);
+      }
+      previous=current;
     }
-    previous=current;
-  }
+  };
+  meshWater({minX:24,maxX:178,minZ:edge.minZ-sceneryBands*BAND,maxZ:edge.maxZ+sceneryBands*BAND});
+  meshWater(westLakeSurfaceBounds);
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('waterShape',new THREE.Float32BufferAttribute(shapes,2));

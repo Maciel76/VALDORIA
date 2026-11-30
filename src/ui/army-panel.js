@@ -43,8 +43,13 @@ export function armyPanel(state,barracks,selected,filter,amount) {
             <div><dt>Defesa</dt><dd>${selected.defense}</dd></div>
             <div><dt>Na reserva</dt><dd>${fmt.format(reserve[selected.id]??0)}</dd></div>
           </dl>
-          ${unlocked?`<label class="army-amount">Quantidade <input id="army-amount" type="number" inputmode="numeric" min="1" max="20" step="1" value="${amount}" required></label>
-            <button class="primary" type="button" data-action="train-unit" data-value="${selected.id}" data-cost="${selected.cost}" data-seconds="${selected.seconds}">${icon('coins')}<span>Treinar · <b id="army-cost"></b> de ouro</span></button>
+          ${unlocked?`<label class="army-amount">Quantidade <input id="army-amount" type="number" inputmode="numeric" min="1" max="20" step="1" value="${amount}" required></label>`:''}
+          <div class="army-rations">${icon('food')}<div>
+            <strong>Alimentos por ciclo após o treino</strong>
+            <dl><div><dt>Por soldado</dt><dd id="army-ration" data-unit="${selected.id}"></dd></div>
+              ${unlocked?'<div><dt>Para o grupo</dt><dd id="army-ration-total"></dd></div>':''}</dl>
+          </div></div>
+          ${unlocked?`<button class="primary" type="button" data-action="train-unit" data-value="${selected.id}" data-cost="${selected.cost}" data-seconds="${selected.seconds}">${icon('coins')}<span>Treinar · <b id="army-cost"></b> de ouro</span></button>
             <p class="army-time" id="army-time"></p>`:
             `<p class="army-lock">${icon('lock-keyhole')} Melhore o quartel para o nível ${selected.level} para treinar esta unidade.</p>`}
         </section>

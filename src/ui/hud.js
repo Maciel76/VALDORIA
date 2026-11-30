@@ -1,36 +1,52 @@
-import { catalogue } from '../core/catalog.js';
-import { economy, expansionCost, harvestInterval, times } from '../core/kingdom.js';
+import { catalogue,quickRoadTypes } from '../core/catalog.js';
+import { economy, expansionPrice, harvestInterval, kingdomFortificationUpgrade, NATURAL_ORDER_POINTS, times, villageWallPrice } from '../core/kingdom.js';
 import { buildingLevel, buildingStyle, buildingUpgrade, canLevel, isHousing } from '../core/building-levels.js';
 import { gates, plotDimensions } from '../core/geometry.js';
 import { buildingEconomy,buildingLevels,constructionCost,economyRules,isDecoration,objectLevel,resources } from '../core/economy-rules.js';
-import { barnCapacity, foodStorage } from '../core/food-storage.js';
+import { barnCapacity, foodCycle, foodStorage } from '../core/food-storage.js';
 import {
-  fortificationRole,fortificationLevel,fortificationUpgradeCost,
+  fortificationRole,fortificationLevel,
   isFixedFortification,isVillageGate,isVillageWall,villageGateNames
 } from '../core/fortifications.js';
 import { BAND, bounds, directions, expansionOptions, LIMIT } from '../world/terrain-data.js';
 import { LOT_SIZE,usesLots } from '../world/lots.js';
 import { villageGatePositions } from '../world/perimeter.js';
-import { icon,refreshIcons } from './icons.js';
+import { icon } from './icons.js';
 import { drawMinimap } from './atlas-art.js';
 import { fillThumbnails } from './previews.js';
 import { escapeHTML } from './html.js';
 import { missionBook } from './mission-book.js';
-import { troopTypes, troopRanges } from '../core/army.js';
+import { armyPower, countTroops, troopTypes, troopRanges } from '../core/army.js';
 import { armyPanel, duration, troopImage } from './army-panel.js';
-import { shopGroups,shopPosition } from './catalogue-layout.js';
+import { shopGroups,shopPosition,shopPreview } from './catalogue-layout.js';
 
 const fmt = new Intl.NumberFormat('pt-BR');
+const signedPoints = new Intl.NumberFormat('pt-BR',{signDisplay:'exceptZero'});
+const compact = new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2});
+const numberScales=[[1e9,'bi'],[1e6,'mi'],[1e3,'k']];
+function compactNumber(value) {
+  // Promote values that would round to 1,000 in the previous scale.
+  const scale=numberScales.find(([unit])=>Math.abs(value)>=unit*.999995);
+  return scale?compact.format(value/scale[0])+scale[1]:compact.format(value);
+}
 const residentLabel = count => `${fmt.format(count)} ${count===1?'morador':'moradores'}`;
+const resourceIcons={wood:'wood',stone:'stone',food:'food',grain:'wheat',iron:'iron',coal:'coal',cloth:'cloth',tools:'tools',ale:'ale'};
+const mainResources=['wood','stone','food'];
+const resourceSources={wood:'Serraria',stone:'Pedreira',food:'Fazenda com pomar e Padaria'};
 
 const percent = new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2});
+const signedPercent = new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1,signDisplay:'exceptZero'});
+const orderTotals = ({positiveOrder,negativeOrder}) =>
+  `${fmt.format(positiveOrder)} pontos positivos e ${fmt.format(negativeOrder)} negativos`;
+const orderImpact = (modifier,number=signedPercent.format(modifier)) =>
+  `${number}% ${modifier<=-100?'· ciclo sem produção ou ouro':'na produção e no ouro'}`;
 function economyEffects(type,rule){
   const effects=[];
   if(rule.homes)effects.push(['users-round',`${fmt.format(rule.homes)} moradores`]);
   if(rule.jobs)effects.push(['hammer',`${fmt.format(rule.jobs)} empregos`]);
   if(rule.gold)effects.push(['coins',`+${fmt.format(rule.gold)} ouro por ciclo`]);
-  if(rule.resource&&rule.quantity)effects.push(['wheat',`+${fmt.format(rule.quantity)} ${resources[rule.resource]} por ciclo`]);
-  if(rule.publicOrder||isDecoration(type))effects.push(['shield',`+${fmt.format(rule.publicOrder)} ordem pública`]);
+  if(rule.resource&&rule.quantity)effects.push([resourceIcons[rule.resource]??'store',`+${fmt.format(rule.quantity)} ${resources[rule.resource]} por ciclo`]);
+  if(rule.publicOrder||isDecoration(type))effects.push(['shield',`${signedPoints.format(rule.publicOrder)} ordem pública`]);
   return effects.map(([symbol,label])=>`<span>${icon(symbol)}${label}</span>`).join('');
 }
 const clamp = (value,min,max)=>Math.max(min,Math.min(max,value));
@@ -39,6 +55,25 @@ const names={north:'Norte',east:'Leste',south:'Sul',west:'Oeste'};
 const button = (action, name, symbol, options='')=>`<button type="button" data-action="${action}" ${options}>${icon(symbol)}<span>${name}</span></button>`;
 const tool = (action,name,symbol,options='')=>button(action,name,symbol,`class="tool" aria-label="${name}" title="${name}" ${options}`);
 const stat = (symbol,id,label)=>`<div class="stat">${icon(symbol)}<div><strong id="${id}">—</strong><small>${label}</small></div></div>`;
+const palisadePricing = ({count,unitCost,level}) =>
+  `${fmt.format(count)} ${count===1?'trecho':'trechos'} de nível ${level} × ${fmt.format(unitCost)} ouro`;
+
+function foodDetails({capacity,stored,waiting},meals,potential,hadShortage){
+  const limited=meals.produced<potential;
+  return `<div class="production-capacity" data-full="${capacity>0&&stored>=capacity}">
+    <div class="production-capacity-label"><span>${icon('store')} Capacidade dos celeiros</span>
+      <span>${capacity?`<b>${fmt.format(stored)}</b> / ${fmt.format(capacity)}`:'Sem celeiro construído'}</span></div>
+    ${capacity?`<meter aria-label="Capacidade utilizada nos celeiros" min="0" max="${capacity}" value="${stored}"></meter>`:''}
+    ${waiting?`<small><b>${fmt.format(waiting)}</b> aguardando espaço</small>`:''}
+    ${limited?`<small>${meals.produced?'Produção limitada pelo espaço disponível.':capacity?'Produção de alimentos pausada por falta de espaço.':'Construa um celeiro para produzir alimentos.'}</small>`:''}
+    <div class="production-rations">
+      <strong>${fmt.format(meals.demand)} de consumo por ciclo</strong>
+      <span>${fmt.format(meals.residents)} para moradores · ${fmt.format(meals.soldiers)} para soldados</span>
+      ${meals.shortage?`<small>Faltam ${fmt.format(meals.shortage)} no próximo ciclo. ${hadShortage?
+        'Moradores podem partir e soldados podem desertar.':'O primeiro ciclo de escassez serve de aviso.'}</small>`:''}
+    </div>
+  </div>`;
+}
 
 export class HUD {
   constructor(root) {
@@ -53,15 +88,40 @@ export class HUD {
       <main id="game" aria-label="Reino de Valdória">
         <div id="world" class="world"></div>
         <div class="world-vignette"></div>
-        <div class="stats dark" aria-label="Economia do reino">
-          ${stat('coins','gold','Ouro')}${stat('users-round','people','Moradores')}${stat('hammer','jobs','Empregos')}${stat('shield','public-order','Ordem pública')}
-          <div class="stat tax">${icon('coins')}<div><strong id="income">—</strong><small id="tax-time">Arrecadação</small><div class="tax-track"><i id="tax-progress"></i></div></div></div>
-        </div>
-        <div class="game-tools" aria-label="Ajustes do jogo">
-          ${tool('time','Alterar horário','cloud-sun')}
-          ${tool('account','Conta do jogador','lock-keyhole')}
-          <button type="button" class="tool save-state" data-action="settings" aria-label="Configurações" title="Configurações">${icon('settings-2')}<i class="status-dot" aria-hidden="true"></i></button>
-        </div>
+        <header class="realm-header" aria-label="Cabeçalho do reino">
+          <section class="military-stats dark" aria-label="Exército">
+            ${stat('helmet','soldier-count','Soldados')}${stat('swords','army-power','Força total')}
+          </section>
+          <div class="realm-economy">
+            <section class="stats dark" aria-label="Economia do reino">
+              <div class="realm-stats">
+                ${stat('coins','gold','Ouro')}${stat('users-round','people','Moradores')}${stat('hammer','jobs','Empregos')}
+              </div>
+              <div class="resource-stats" role="group" aria-label="Recursos">
+                ${mainResources.map(id=>`<button type="button" class="stat resource-stat" data-action="resource" data-value="${id}"
+                  aria-haspopup="dialog" aria-controls="panel" title="Ver detalhes de ${resources[id]}">${icon(resourceIcons[id])}
+                  <span><small>${resources[id]}</small><strong id="stock-${id}">—</strong><small class="resource-rate" id="rate-${id}">—</small></span>
+                </button>`).join('')}
+              </div>
+            </section>
+            <div class="order dark" id="order">
+              <div class="order-caption"><span>${icon('shield')} Ordem pública <b id="public-order">—</b></span>
+                <strong id="order-effect">—</strong></div>
+              <div class="order-track" id="order-track" role="meter" aria-label="Efeito da ordem pública na produção e no ouro"
+                aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+                <i class="order-fill"></i><i class="order-needle"></i>
+              </div>
+            </div>
+          </div>
+          <section class="administration dark" aria-label="Administração">
+            <div class="stat tax">${icon('tribute')}<div><strong id="income">—</strong><small id="tax-time">Arrecadação</small><div class="tax-track"><i id="tax-progress"></i></div></div></div>
+            <div class="game-tools" aria-label="Ajustes do jogo">
+              ${tool('time','Alterar horário','cloud-sun')}
+              ${tool('account','Conta do jogador','account')}
+              <button type="button" class="tool save-state" data-action="settings" aria-label="Configurações" title="Configurações">${icon('settings-2')}<i class="status-dot" aria-hidden="true"></i></button>
+            </div>
+          </section>
+        </header>
         <dialog class="paper catalogue" id="catalogue" aria-labelledby="catalogue-title">
           <header class="catalogue-heading">
             <div class="catalogue-crest" aria-hidden="true">${icon('castle')}</div>
@@ -83,7 +143,7 @@ export class HUD {
         </dialog>
         <div id="selection" class="selection" role="group" hidden></div>
         <div class="map-inset" aria-label="Navegação do território">
-          <div class="compass-rose" aria-hidden="true"><span>N</span><b>✦</b></div>
+          <div class="compass-rose" aria-hidden="true"><span>N</span>${icon('compass-rose')}</div>
           <div class="map-mini"><canvas id="minimap" width="192" height="138" aria-label="Minimapa do território"></canvas>
             <button type="button" data-action="map" title="Abrir mapa-múndi">${icon('map')}<span>Mapa-múndi</span>${icon('chevron-right')}</button>
           </div>
@@ -99,7 +159,7 @@ export class HUD {
         </div>
         <section class="placement dark" id="placement" hidden aria-label="Posicionamento"></section>
         <footer class="dock" aria-label="Ferramentas do reino">
-          ${button('catalogue','Catálogo','hammer','class="dock-button" aria-haspopup="dialog" aria-controls="catalogue" aria-expanded="false"')}
+          ${button('catalogue','Catálogo','catalogue','class="dock-button" aria-haspopup="dialog" aria-controls="catalogue" aria-expanded="false"')}
           ${button('map','Mapa-múndi','map','class="dock-button world-button"')}
           ${button('walk','Explorar','person-standing','class="dock-button" aria-pressed="false"')}
           ${button('territory','Território','expand','class="dock-button"')}
@@ -126,7 +186,6 @@ export class HUD {
     this.toastView=root.querySelector('#toast');
     this.visit=root.querySelector('#visit');
     this.renderCategory();
-    refreshIcons();
   }
   bind(handle) {
     this.popup.addEventListener('input',event=>{
@@ -136,7 +195,6 @@ export class HUD {
       if(event.target.id!=='item-level')return;
       this.itemLevel=Number(event.target.value);
       this.renderDetail();
-      refreshIcons();
       this.items.querySelector('#item-level')?.focus();
     });
     this.popup.addEventListener('change',event=>{
@@ -196,10 +254,11 @@ export class HUD {
     this.shop.innerHTML=matches.map(item=>{
       const perimeter=item.id==='villageWall';
       const owned=perimeter&&this.hasVillageWall;
+      const price=perimeter&&this.kingdom?villageWallPrice(this.kingdom).cost:constructionCost(item.id);
       const effects=economyEffects(item.id,buildingEconomy(item.id));
       return `<article class="item-entry"><button class="item-card" type="button" data-item="${item.id}" aria-pressed="false" title="${item.description}" ${owned?'disabled':''}>
-        <span class="item-figure">${icon(symbol)}<img data-model="${perimeter?'palisade':item.id}" alt=""></span>
-        <span class="item-copy"><strong>${item.name}</strong><small>${owned?'Já construída':icon('coins')+fmt.format(constructionCost(item.id))}</small>
+        <span class="item-figure">${icon(symbol)}<img data-model="${shopPreview(item.id)}" alt=""></span>
+        <span class="item-copy"><strong>${item.name}</strong><small>${owned?'Já construída':icon('coins')+fmt.format(price)}</small>
           <span class="item-effects">${effects||'<span>Sem produção ou bônus</span>'}</span></span>
         </button><button class="item-info" type="button" data-item-info="${item.id}" aria-label="Detalhes de ${item.name}" aria-controls="item-detail" aria-expanded="false">${icon('circle-help')} Detalhes</button></article>`;
     }).join('');
@@ -211,7 +270,6 @@ export class HUD {
     this.shop.querySelectorAll('[data-item]').forEach(button=>button.setAttribute('aria-pressed',button.dataset.item===this.item));
     this.shop.querySelectorAll('[data-item-info]').forEach(button=>button.setAttribute('aria-expanded',button.dataset.itemInfo===this.item));
     this.renderDetail();
-    refreshIcons();
   }
   renderDetail() {
     const item=catalogue[this.item];
@@ -224,17 +282,20 @@ export class HUD {
     const level=Math.min(this.itemLevel,levels.length);
     const rule=levels[level-1];
     const effects=economyEffects(item.id,rule);
+    const wallPrice=item.id==='villageWall'&&this.kingdom?villageWallPrice(this.kingdom,level):null;
     const size=item.id==='villageWall'?'Todo o território':item.id==='terrainSlope'?'Largura ajustável':`${fmt.format(item.w)} × ${fmt.format(item.d)} m`;
     this.items.innerHTML=`<header><strong>${item.name}</strong>${levels.length>1?`<label>Nível <select id="item-level">
       ${levels.map((_,index)=>`<option value="${index+1}" ${index+1===level?'selected':''}>${index+1}</option>`).join('')}</select></label>`:''}</header>
-      <p>${item.description}</p><div><span>${icon('expand')}${size}</span><span>${icon('coins')}${fmt.format(rule.cost)} ouro ${level===1?'para construir':'para melhorar'}</span>
+      <p>${item.description}</p><div><span>${icon('expand')}${size}</span><span>${icon('coins')}${fmt.format(wallPrice?.cost??rule.cost)} ouro ${level===1?'para construir':'para melhorar'}</span>
+      ${wallPrice?`<span>${palisadePricing(wallPrice)}</span>`:''}
       ${effects}${!isDecoration(item.id)&&!rule.quantity?'<span>Sem recurso produzido</span>':''}</div>`;
   }
   toggleCatalogue(open=!this.catalogue.open) {
     if(open===this.catalogue.open)return;
     if(open){
       this.catalogue.showModal();
-      fillThumbnails(this.shop);
+      if(this.category==='walls')this.renderCategory();
+      else fillThumbnails(this.shop);
     }
     else this.catalogue.close();
     this.catalogueButton.setAttribute('aria-expanded',String(open));
@@ -254,16 +315,52 @@ export class HUD {
     button.setAttribute('aria-label',label);
   }
   state(state,undo,position,guest) {
+    this.kingdom=state;
     const report=economy(state);
-    this.root.querySelector('#gold').textContent=fmt.format(state.gold);
-    this.root.querySelector('#people').textContent=fmt.format(report.homes);
-    this.root.querySelector('#jobs').textContent=fmt.format(report.jobs);
-    this.root.querySelector('#jobs').title=`${report.filled} postos ocupados`;
-    this.root.querySelector('#public-order').textContent=fmt.format(report.publicOrder);
-    const bonus=`+${percent.format(report.bonusPercent)}% de arrecadação pela ordem pública`;
-    this.root.querySelector('#public-order').title=bonus;
-    this.root.querySelector('#income').textContent='+'+fmt.format(report.income);
-    this.root.querySelector('#income').title=`${bonus} (+${fmt.format(report.bonusGold)} ouro por ciclo)`;
+    const food=foodStorage(state);
+    const output=report.production??{};
+    const meals=foodCycle(state,report.homes,output.food??0,economyRules(),food);
+    const headerNumber=(id,value,{prefix='',suffix='',details=''}={})=>{
+      const element=this.root.querySelector(`#${id}`);
+      element.textContent=`${prefix}${compactNumber(value)}${suffix}`;
+      element.title=`${prefix}${fmt.format(value)}${suffix}${details}`;
+    };
+    for(const id of mainResources){
+      const stock=id==='food'?food.stored:state.resources?.[id]??0;
+      headerNumber(`stock-${id}`,stock);
+      headerNumber(`rate-${id}`,id==='food'?meals.produced:output[id]??0,{prefix:'+',suffix:'/ciclo'});
+    }
+    if(this.popup.open&&this.popup.classList.contains('production-panel'))this.updateProduction(state,report,food,meals);
+    if(this.popup.open&&this.popup.classList.contains('resource-panel'))this.updateResource(state,report,food,meals);
+    headerNumber('gold',state.gold);
+    headerNumber('people',report.homes,{details:` moradores de ${fmt.format(report.housingCapacity)} vagas`});
+    headerNumber('jobs',report.jobs,{details:` · ${fmt.format(report.filled)} postos ocupados`});
+    headerNumber('soldier-count',countTroops(state));
+    headerNumber('army-power',armyPower(state),{details:' · Soma da força de ataque dos soldados treinados'});
+    headerNumber('public-order',report.publicOrder);
+    const modifier=report.productionPercent;
+    const impact=orderImpact(modifier);
+    const order=this.root.querySelector('#order');
+    const meterLimit=100+Math.abs(modifier);
+    const indicatorPosition=50+50*modifier/meterLimit;
+    order.dataset.status=modifier<0?'low':modifier>0?'high':'balanced';
+    order.style.setProperty('--order-position',`${indicatorPosition}%`);
+    order.style.setProperty('--order-start',`${Math.min(indicatorPosition,50)}%`);
+    order.style.setProperty('--order-length',`${Math.abs(indicatorPosition-50)}%`);
+    const orderEffect=this.root.querySelector('#order-effect');
+    const headerPercent=Math.abs(modifier)>=1000?(modifier>0?'+':'')+compactNumber(modifier):signedPercent.format(modifier);
+    orderEffect.textContent=orderImpact(modifier,headerPercent);
+    orderEffect.title=impact;
+    const orderTrack=this.root.querySelector('#order-track');
+    const breakdown=orderTotals(report);
+    order.title=breakdown;
+    orderTrack.setAttribute('aria-valuemin',-meterLimit);
+    orderTrack.setAttribute('aria-valuemax',meterLimit);
+    orderTrack.setAttribute('aria-valuenow',modifier);
+    orderTrack.setAttribute('aria-valuetext',`${impact}. ${breakdown}.`);
+    const orderGold=`${signedPoints.format(report.orderGold)} ouro por ciclo pela ordem pública`;
+    const bonus=report.bonusGold?`. Bônus adicional de +${fmt.format(report.bonusGold)} ouro.`:'';
+    headerNumber('income',report.income,{prefix:'+',details:` ouro por ciclo · ${orderGold}${bonus}`});
     this.root.querySelector('.undo-button').disabled=!undo||Boolean(guest);
     this.root.querySelectorAll('[data-action="catalogue"],[data-action="territory"]').forEach(x=>x.disabled=Boolean(guest));
     this.root.querySelector('#game').classList.toggle('visiting',Boolean(guest));
@@ -279,13 +376,12 @@ export class HUD {
       byTime.dataset.period=state.time;
       byTime.innerHTML=icon(period[2])+`<span>${period[1]}</span>`;
       byTime.setAttribute('title',period[1]);
-      refreshIcons();
     }
     if(!this.territoryOpen)drawMinimap(this.root.querySelector('#minimap'),state,position);
   }
   tax(state) {
     const seconds=Math.max(0,Math.ceil((state.nextTaxAt-Date.now())/1000));
-    this.root.querySelector('#tax-time').textContent=`Arrecadação em ${seconds}s`;
+    this.root.querySelector('#tax-time').textContent=`Ciclo em ${seconds}s`;
     this.root.querySelector('#tax-progress').style.width=(1-Math.min(1,seconds*1000/harvestInterval()))*100+'%';
   }
   camera(mode) {
@@ -300,9 +396,11 @@ export class HUD {
     if(!entry)return;
     const item=catalogue[entry.type];
     const grading=entry.type==='terrainSlope';
+    const quickRoad=quickRoadTypes.has(entry.type)&&!entry.move;
     const hasReason=Boolean(details.reason);
     const instruction=entry.line
-      ? (entry.anchor?'Clique ou toque no fim da linha':'Clique ou toque no início da linha')
+      ? (entry.anchor?`Clique ou toque no fim ${quickRoad?'da estrada para comprar':'da linha'}`:
+        `Clique ou toque no início ${quickRoad?'da estrada':'da linha'}`)
       : grading?'Clique ou toque para aplicar o talude'
       : entry.repeat?'Clique ou toque em cada local para construir'
       : `Clique ou toque no terreno para ${entry.move?'mover':'construir'}`;
@@ -310,13 +408,13 @@ export class HUD {
       <small class="${hasReason?'problem':''}">${details.reason || instruction}</small></div></div>
       <span class="price">${icon('coins')}${fmt.format(entry.move?0:details.cost)}</span>
       <div class="placement-tools">
-      ${entry.hold&&details.clearPlots.length?button('clear-landscape','Limpar terreno','pickaxe','class="gate-button compact clear-option"'):''}
-      ${grading?'':tool('rotate','Girar prévia','rotate-cw')}
-      ${item.line&&!entry.move?button('line','Linha','route',`class="tool" aria-label="Modo linha" aria-pressed="${entry.line}" title="Traçar linha"`):''}
+      ${entry.hold&&details.clearRocks?.length?button('clear-landscape','Remover pedras','pickaxe','class="gate-button compact clear-option"'):
+        entry.hold&&details.clearPlots.length?button('clear-landscape','Limpar terreno','pickaxe','class="gate-button compact clear-option"'):''}
+      ${grading||quickRoad&&entry.line?'':tool('rotate','Girar prévia','rotate-cw')}
+      ${item.line&&!entry.move?button('line','Linha','route',`class="tool" aria-label="${quickRoad?'Compra rápida de estrada':'Modo linha'}" aria-pressed="${entry.line}" title="${quickRoad?'Compra rápida de estrada':'Traçar linha'}"`):''}
       ${!entry.move?button('repeat','Repetir','layers',`class="tool" aria-label="Repetir construção" aria-pressed="${entry.repeat}" title="Manter peça selecionada"`):''}
       ${tool('cancel',entry.repeat?'Sair da construção':'Cancelar colocação','x')}
       </div>`;
-    refreshIcons();
   }
   showClearing(entry,count=0) {
     this.placement.hidden=false;
@@ -328,9 +426,8 @@ export class HUD {
         ${entry.plot&&count?button('clear-landscape','Confirmar limpeza','pickaxe','class="gate-button compact clear-option"'):''}
         ${tool('cancel','Cancelar limpeza','x')}
       </div>`;
-    refreshIcons();
   }
-  showSelection(object,natural=false,readOnly=false) {
+  showSelection(state,object,natural=false,readOnly=false) {
     if(!object){this.selection.hidden=true;return;}
     const focused=this.selection.contains(document.activeElement)?document.activeElement.dataset.action:null;
     const role=fortificationRole(object);
@@ -342,7 +439,8 @@ export class HUD {
     const upgrade=buildingUpgrade(object);
     const levelLabel=upgradable&&role!=='castle'?`Nível ${level}`:'';
     const style=level>1?buildingStyle(object):null;
-    const details=[levelLabel,occupancy].filter(Boolean).join(' · ');
+    const order=rule?.publicOrder?`${signedPoints.format(rule.publicOrder)} ordem pública`:'';
+    const details=[levelLabel,occupancy,order].filter(Boolean).join(' · ');
     const summary=details?`<span class="selection-residents">${details}</span>`:'';
     this.selection.style.cssText='';
     if(natural){
@@ -350,6 +448,7 @@ export class HUD {
       this.selection.hidden=false;
       const rock=object.type==='rock',name=rock?'Pedra':item.name;
       this.selection.innerHTML=`<div class="obstacle-selection-heading"><h3>${name}</h3>${tool('clear-selection','Fechar ações','x')}</div>
+        <small class="selection-residents">${icon('shield')}+${NATURAL_ORDER_POINTS} ordem pública</small>
         <div class="obstacle-selection-actions">
           ${button('delete',rock?'Remover pedra':'Remover árvore','trash-2','class="primary compact"')}
           ${button('mark-clearing','Limpar área','pickaxe','class="outlined compact" data-value="obstacle"')}
@@ -363,19 +462,20 @@ export class HUD {
         gate:villageGateNames[object.id]??'Portão da muralha','village-wall':'Muralha da vila'};
       const name=names[role]??style??item.name;
       const caption=role&&!upgradable?`<small>Nível ${level}</small>`:'';
-      const cost=role==='castle'?null:fortificationUpgradeCost(object);
+      const improvement=role==='castle'?null:kingdomFortificationUpgrade(state,object);
       const upgradeAction=gate?'upgrade-gate':'upgrade-walls';
       const upgradeLabel=gate?'Melhorar portão':'Melhorar muralha';
+      const upgradeTitle=improvement&&isVillageWall(object)?palisadePricing(improvement):upgradeLabel;
       const gateLabel=object.type==='waterGate'
         ? (object.open?'Fechar comporta':'Abrir comporta')
         : (object.open?'Fechar portão':'Abrir portão');
       this.selection.innerHTML=`<div>${caption}<h3>${name}</h3>${summary}</div><div class="selection-tools">
-        ${readOnly||cost===null?'':button(upgradeAction,`Nível ${fortificationLevel(object)+1} · ${fmt.format(cost)}`,'coins',`class="gate-button" aria-label="${upgradeLabel} para o nível ${fortificationLevel(object)+1} por ${fmt.format(cost)} de ouro" title="${upgradeLabel}"`)}
-        ${!readOnly&&cost===null&&upgrade?(role==='castle'
+        ${readOnly||!improvement?'':button(upgradeAction,`Nível ${improvement.level} · ${fmt.format(improvement.cost)}`,'coins',`class="gate-button" aria-label="${upgradeLabel} para o nível ${improvement.level} por ${fmt.format(improvement.cost)} de ouro" title="${upgradeTitle}"`)}
+        ${!readOnly&&!improvement&&upgrade?(role==='castle'
           ?button('show-building-upgrade',`Melhorar para o nível ${upgrade.level}`,'arrow-up-circle','class="gate-button"')
           :tool('show-building-upgrade',`Melhorar para o nível ${upgrade.level}`,'arrow-up-circle')):''}
         ${!readOnly&&gates.has(object.type)?button('gate',gateLabel,object.open?'door-closed':'door-open','class="gate-button"'):''}
-        ${object.type==='barn'?button('food-storage','Estoque de alimentos','wheat','class="gate-button"'):''}
+        ${object.type==='barn'?button('food-storage','Estoque de alimentos','food','class="gate-button"'):''}
         ${readOnly||isFixedFortification(object)?'':tool('move','Mover construção','move')+tool('rotate-object','Girar construção','rotate-cw')+tool('delete','Excluir construção','trash-2')}
         ${tool('clear-selection','Limpar seleção','x')}</div>`;
       this.selection.setAttribute('aria-label',`${readOnly?'Construção':'Ações para'} ${name}`);
@@ -394,14 +494,13 @@ export class HUD {
       if(gates.has(object.type))actions.unshift(['gate',object.open?'Fechar portão':'Abrir portão',object.open?'door-closed':'door-open']);
       if(upgrade)actions.unshift(['show-building-upgrade',`Melhorar para o nível ${upgrade.level}`,'arrow-up-circle']);
       if(object.type==='barracks')actions.unshift(['train','Treinar tropas','swords']);
-      if(object.type==='barn')actions.unshift(['food-storage','Estoque de alimentos','wheat']);
+      if(object.type==='barn')actions.unshift(['food-storage','Estoque de alimentos','food']);
       this.selection.innerHTML=`<div class="selection-card">
         <h3>${name}</h3><small>Nível ${level}</small>
         <div class="selection-effects">${effects||'<span>Sem produção ativa</span>'}</div>
       </div>${actions.map(([action,label,symbol],index)=>
         tool(action,label,symbol,`style="--angle:${index*360/actions.length}deg"`)).join('')}`;
     }
-    refreshIcons();
     if(focused)this.selection.querySelector(`[data-action="${focused}"]`)?.focus({preventScroll:true});
   }
   positionSelection(projected) {
@@ -445,7 +544,6 @@ export class HUD {
       if(modal)this.popup.showModal();
       else this.popup.show();
     }
-    refreshIcons();
   }
   showBuildingUpgrade(object, gold) {
     const upgrade=buildingUpgrade(object);
@@ -459,11 +557,11 @@ export class HUD {
     if(before.homes!==after.homes)changes.push(`<div>${icon('users-round')}<span>Moradores</span><strong>${before.homes} → ${after.homes}</strong></div>`);
     if(before.jobs!==after.jobs)changes.push(`<div>${icon('hammer')}<span>Empregos</span><strong>${before.jobs} → ${after.jobs}</strong></div>`);
     if(before.gold!==after.gold)changes.push(`<div>${icon('coins')}<span>Ouro por ciclo</span><strong>${before.gold} → ${after.gold}</strong></div>`);
-    if(before.publicOrder!==after.publicOrder)changes.push(`<div>${icon('shield')}<span>Ordem pública</span><strong>${before.publicOrder} → ${after.publicOrder}</strong></div>`);
-    if(item.id==='barn')changes.push(`<div>${icon('wheat')}<span>Capacidade de alimentos</span><strong>${fmt.format(barnCapacity(object))} → ${fmt.format(barnCapacity(upgrade.object))}</strong></div>`);
+    if(before.publicOrder!==after.publicOrder)changes.push(`<div>${icon('shield')}<span>Ordem pública</span><strong>${signedPoints.format(before.publicOrder)} → ${signedPoints.format(after.publicOrder)}</strong></div>`);
+    if(item.id==='barn')changes.push(`<div>${icon('food')}<span>Capacidade de alimentos</span><strong>${fmt.format(barnCapacity(object))} → ${fmt.format(barnCapacity(upgrade.object))}</strong></div>`);
     if(before.resource!==after.resource||before.quantity!==after.quantity){
       const output=rule=>rule.resource?`${fmt.format(rule.quantity)} ${resources[rule.resource]}`:'—';
-      changes.push(`<div>${icon('wheat')}<span>Recurso por ciclo</span><strong>${output(before)} → ${output(after)}</strong></div>`);
+      changes.push(`<div>${icon(resourceIcons[after.resource||before.resource]??'store')}<span>Recurso por ciclo</span><strong>${output(before)} → ${output(after)}</strong></div>`);
     }
     const lot=plotDimensions(object),nextLot=plotDimensions(upgrade.object);
     if(lot.w!==nextLot.w||lot.d!==nextLot.d){
@@ -512,12 +610,16 @@ export class HUD {
     this.updateArmyPrice();
   }
   updateArmyPrice() {
+    const ration=this.popup.querySelector('#army-ration');
+    const food=economyRules().troopFood[ration.dataset.unit];
+    ration.textContent=fmt.format(food);
     const field=this.popup.querySelector('#army-amount');
     if(!field)return;
     const button=this.popup.querySelector('[data-action="train-unit"]');
     const count=field.valueAsNumber;
     const cost=count*Number(button.dataset.cost);
     const price=this.popup.querySelector('#army-cost'),time=this.popup.querySelector('#army-time');
+    this.popup.querySelector('#army-ration-total').textContent=field.validity.valid?fmt.format(count*food):'—';
     price.textContent=field.validity.valid?fmt.format(cost):'—';
     button.disabled=!field.validity.valid||cost>this.armyGold;
     time.textContent=!field.validity.valid?'Escolha entre 1 e 20 soldados.':
@@ -550,10 +652,12 @@ export class HUD {
     this.modal('Fortificações da vila',`<div class="option-grid">${options.join('')}</div>`);
   }
   showVillageWallPurchase(state) {
-    const cost=constructionCost('villageWall');
+    const price=villageWallPrice(state);
+    const {cost}=price;
     const edge=bounds(state.territory);
     const gates=Object.keys(villageGatePositions(state.territory)).length;
     this.modal('Construir muralha da vila',`<p class="modal-intro">A muralha de nível 1, com ${gates===1?'um portão':`${gates} portões`}, cercará sua área disponível de <strong>${edge.maxX-edge.minX} × ${edge.maxZ-edge.minZ} m</strong>. Ela se ajusta quando você amplia o reino.</p>
+      <p class="modal-intro">${palisadePricing(price)}</p>
       ${state.gold<cost?'<p class="modal-intro">Ouro insuficiente.</p>':''}
       <div class="modal-actions">${button('buy-village-wall',`Construir por ${fmt.format(cost)} de ouro`,'hammer',`class="primary" ${state.gold<cost?'disabled':''}`)}</div>`);
   }
@@ -565,7 +669,8 @@ export class HUD {
       this.modal('Expandir território',`<p class="modal-intro">Escolha no mapa um lote vizinho de ${LOT_SIZE} × ${LOT_SIZE} m. A muralha acompanha o novo limite.</p>
         <label class="lot-picker">Lote <select id="expansion-lot"></select></label>
         <div class="modal-actions"><span class="territory-balance" role="status"></span>
-          ${button('expand','Comprar lote','coins','class="primary" disabled')}</div>`,'territory-panel',false);
+          ${button('expand','Comprar lote','coins','class="primary" disabled')}</div>
+        <p class="modal-intro territory-price" hidden></p>`,'territory-panel',false);
       this.updateTerritory(state,selected);
       return;
     }
@@ -576,7 +681,8 @@ export class HUD {
           <span>${names[direction]}<small></small></span></button>`
       ).join('')}</div>
       <div class="modal-actions"><span class="territory-balance" role="status"></span>
-        ${button('expand','Comprar faixa','coins','class="primary" disabled')}</div>`,'territory-panel');
+        ${button('expand','Comprar faixa','coins','class="primary" disabled')}</div>
+      <p class="modal-intro territory-price" hidden></p>`,'territory-panel');
     this.updateTerritory(state,selected);
   }
   updateTerritory(state,selected) {
@@ -593,14 +699,16 @@ export class HUD {
       picker.disabled=!options.length;
       if(picker.value!==(selected??''))picker.value=selected??'';
     }
+    const price=selected&&expansionPrice(state,selected);
     for(const option of this.popup.querySelectorAll('[data-action="preview-expansion"]')){
       const {value}=option.dataset;
       option.disabled=state.territory[value]>=LIMIT;
       option.setAttribute('aria-pressed',String(value===selected));
-      option.querySelector('small').textContent=option.disabled?'Limite atingido':fmt.format(expansionCost(state,value))+' ouro';
+      option.querySelector('small').textContent=option.disabled?'Limite atingido':
+        fmt.format(value===selected?price.total:expansionPrice(state,value).total)+' ouro';
     }
     const purchase=this.popup.querySelector('[data-action="expand"]');
-    const cost=selected?expansionCost(state,selected):Infinity;
+    const cost=price?price.total:Infinity;
     purchase.disabled=!selected||state.gold<cost||(!lots&&state.territory[selected]>=LIMIT);
     purchase.dataset.value=selected||'';
     purchase.querySelector('span').textContent=lots?(selected?`Comprar lote · ${fmt.format(cost)} ouro`:'Comprar lote'):
@@ -610,25 +718,94 @@ export class HUD {
     const message=!options.length?'Limite de expansão atingido.':!selected?`${balance} · Escolha outro lote`:
       state.gold<cost?balance+' · Saldo insuficiente':balance;
     if(status.textContent!==message)status.textContent=message;
+    const detail=this.popup.querySelector('.territory-price');
+    detail.hidden=!price?.wall?.count;
+    if(!detail.hidden)detail.textContent=`Terreno: ${fmt.format(price.base)} ouro · Muralha: ${palisadePricing(price.wall)}`;
   }
   focusLotPicker(){
     const picker=this.popup.querySelector('#expansion-lot');
     (picker?.disabled?this.popup.querySelector('[data-action="close"]'):picker)?.focus({preventScroll:true});
   }
   showProduction(state) {
+    const replacing=this.popup.open;
+    this.modal('Produção do reino',`<div class="production-body">
+      <section class="production-order" id="production-order" aria-labelledby="production-order-title"></section>
+      <table class="production-ledger" aria-label="Estoque e produção dos recursos">
+        <thead><tr><th scope="col">Recurso</th><th scope="col">Em estoque</th><th scope="col">Por ciclo</th></tr></thead>
+        <tbody id="production-list"></tbody>
+      </table>
+    </div>`,'production-panel');
+    const report=economy(state),food=foodStorage(state);
+    this.updateProduction(state,report,food,foodCycle(state,report.homes,report.production?.food??0,economyRules(),food));
+    if(replacing)this.popup.querySelector('[data-action="close"]').focus();
+  }
+  updateProduction(state,report,storage,meals) {
+    const {production:output={},publicOrder,positiveOrder,negativeOrder,productionPercent,orderGold,bonusGold,bonusPercent,naturalOrder}=report;
     const stock=state.resources??{};
-    const {production:output={},publicOrder,bonusGold,bonusPercent}=economy(state);
-    const rows=Object.entries(resources).filter(([id])=>id!=='food'&&(stock[id]||output[id])).map(([id,name])=>
-      `<li><strong>${name}</strong> · ${fmt.format(stock[id]??0)} em estoque · +${fmt.format(output[id]??0)} por ciclo</li>`);
-    const {capacity,stored,waiting}=foodStorage(state);
-    if(capacity||stored||waiting||output.food){
-      rows.unshift(`<li><strong>Alimentos</strong> · ${fmt.format(stored)} de ${fmt.format(capacity)} em estoque · +${fmt.format(output.food??0)} por ciclo
-        ${waiting?`<br>${fmt.format(waiting)} aguardando espaço`:''}</li>`);
+    const otherResources=Object.keys(resources).filter(id=>!mainResources.includes(id)&&(stock[id]||output[id]));
+    const order=this.popup.querySelector('#production-order');
+    const total=Number(positiveOrder)+Number(negativeOrder);
+    const positiveShare=total?100*Number(positiveOrder)/total:50;
+    order.dataset.effect=productionPercent<0?'low':productionPercent>0?'high':'balanced';
+    order.innerHTML=`<div class="production-order-summary">
+        <div><h3 id="production-order-title">${icon('shield')} Ordem pública</h3>
+          <strong>${fmt.format(publicOrder)}</strong> <span>pontos</span></div>
+        <div class="production-impact"><strong>${signedPercent.format(productionPercent)}%</strong>
+          <span>Na produção e no ouro</span></div>
+      </div>
+      <div class="production-order-bar" style="--positive-share:${positiveShare}%" data-empty="${!total}" aria-hidden="true"></div>
+      <div class="production-order-points"><span><b>+${fmt.format(positiveOrder)}</b> positivos</span>
+        <span><b>−${fmt.format(negativeOrder)}</b> negativos</span></div>
+      <div class="production-order-effects">
+        <span>${icon('coins')} <b>${signedPoints.format(orderGold)}</b> ouro por ciclo</span>
+        ${naturalOrder?`<span>${icon('tree-pine')} <b>+${fmt.format(naturalOrder)}</b> pontos da natureza</span>`:''}
+        ${bonusPercent?`<span>${icon('tribute')} Bônus de <b>+${percent.format(bonusPercent)}%</b> na arrecadação
+          (+${fmt.format(bonusGold)} ouro por ciclo)</span>`:''}
+        ${productionPercent<=-100?'<span>Ciclo sem produção ou ouro.</span>':''}
+      </div>`;
+    this.popup.querySelector('#production-list').innerHTML=[...mainResources,...otherResources].map(id=>{
+      const food=id==='food';
+      const rate=food?meals.produced:output[id]??0;
+      return `<tr class="production-resource" ${food?'data-food':''}>
+        <th scope="row"><div class="production-resource-label">${icon(resourceIcons[id])}
+          <div><strong>${resources[id]}</strong>${resourceSources[id]?`<small>${resourceSources[id]}</small>`:''}</div>
+        </div></th>
+        <td>${fmt.format(food?storage.stored:stock[id]??0)}</td>
+        <td class="production-rate" data-active="${Boolean(rate)}">+${fmt.format(rate)}</td>
+      </tr>
+      ${food?`<tr class="production-storage"><td colspan="3">${foodDetails(storage,meals,output.food??0,state.foodShortage)}</td></tr>`:''}`;
+    }).join('');
+  }
+  showResource(state,id) {
+    if(!mainResources.includes(id))return;
+    this.modal(`${icon(resourceIcons[id])} ${resources[id]}`,`<div class="production-body">
+      <div class="resource-details" data-resource="${id}"></div>
+      <div class="resource-panel-actions">${button('production','Ver produção do reino','catalogue','class="outlined"')}</div>
+    </div>`,'resource-panel');
+    const report=economy(state),storage=foodStorage(state);
+    this.updateResource(state,report,storage,foodCycle(state,report.homes,report.production?.food??0,economyRules(),storage));
+  }
+  updateResource(state,report,storage,meals) {
+    const target=this.popup.querySelector('.resource-details');
+    const id=target.dataset.resource;
+    const food=id==='food';
+    const potential=report.production?.[id]??0;
+    const stock=food?storage.stored:state.resources?.[id]??0;
+    const producers=new Map();
+    for(const object of state.objects){
+      const rule=buildingEconomy(object.type,objectLevel(object));
+      if(rule.resource===id&&rule.quantity)producers.set(object.type,(producers.get(object.type)??0)+1);
     }
-    this.modal('Produção do reino',`<p class="modal-intro"><strong>${fmt.format(publicOrder)} pontos de ordem pública</strong><br>
-      +${percent.format(bonusPercent)}% de arrecadação (+${fmt.format(bonusGold)} ouro por ciclo)</p>
-      ${rows.length?`<ul class="help-content">${rows.join('')}</ul>`:
-        '<p class="modal-intro">Nenhuma construção produz recursos neste reino.</p>'}`);
+    target.innerHTML=`<dl class="resource-summary">
+      <div><dt>Em estoque</dt><dd>${fmt.format(stock)}</dd></div>
+      <div><dt>Produção por ciclo</dt><dd>+${fmt.format(food?meals.produced:potential)}</dd></div>
+    </dl>
+    ${food?foodDetails(storage,meals,potential,state.foodShortage):''}
+    <section class="resource-producers"><h3>Construções produtoras</h3>
+      ${producers.size?`<ul>${[...producers].map(([type,count])=>
+        `<li><span>${catalogue[type].name}</span><b>×${fmt.format(count)}</b></li>`).join('')}</ul>`
+        :`<p>Nenhuma em funcionamento. Fontes disponíveis incluem ${resourceSources[id]}.</p>`}
+    </section>`;
   }
   get foodStorageOpen() {
     return this.popup.open&&this.popup.classList.contains('food-storage');
@@ -638,7 +815,7 @@ export class HUD {
       <h3>${buildingStyle(barn)}</h3>
       <p>Nível ${buildingLevel(barn)} · Capacidade deste celeiro de <strong>${fmt.format(barnCapacity(barn))}</strong></p>
       <div class="upgrade-effects">
-        <div>${icon('wheat')}<span>Estoque do reino</span><strong id="food-stock"></strong></div>
+        <div>${icon('food')}<span>Estoque do reino</span><strong id="food-stock"></strong></div>
         <div>${icon('store')}<span>Aguardando espaço</span><strong id="food-pending"></strong></div>
         <div>${icon('rotate-cw')}<span>Produção por ciclo</span><strong id="food-output"></strong></div>
       </div>
@@ -647,10 +824,13 @@ export class HUD {
     this.updateFoodStorage(state);
   }
   updateFoodStorage(state) {
-    const {capacity,stored,waiting}=foodStorage(state);
+    const food=foodStorage(state);
+    const {capacity,stored,waiting}=food;
+    const report=economy(state);
+    const {produced}=foodCycle(state,report.homes,report.production?.food??0,economyRules(),food);
     this.popup.querySelector('#food-stock').textContent=`${fmt.format(stored)} / ${fmt.format(capacity)}`;
     this.popup.querySelector('#food-pending').textContent=fmt.format(waiting);
-    this.popup.querySelector('#food-output').textContent=`+${fmt.format(economy(state).production?.food??0)}`;
+    this.popup.querySelector('#food-output').textContent=`+${fmt.format(produced)}`;
     const gauge=this.popup.querySelector('#food-meter');
     gauge.max=Math.max(1,capacity);
     gauge.value=stored;
@@ -661,7 +841,7 @@ export class HUD {
       <label class="toggle"><input name="sound" type="checkbox" ${state.sound?'checked':''}> Som ambiente</label>
       <button class="primary" type="submit">Aplicar</button></form>
       <div class="settings-section"><h3>Salvamento</h3><p id="save-status">${escapeHTML(this.saveStatus)}</p><p>${localProfile?(online?'O Reino principal é sincronizado com o servidor.':'O servidor está indisponível. O progresso está neste navegador.'):'O progresso fica neste navegador. Entre com sua conta para sincronizar o Reino principal.'}</p>
-      ${button('account',localProfile?'Minha conta':'Entrar ou criar conta','lock-keyhole','class="outlined"')}
+      ${button('account',localProfile?'Minha conta':'Entrar ou criar conta','account','class="outlined"')}
       ${conflicted?button('resolve','Resolver conflito','lock-keyhole','class="outlined"'):''}
       ${button('save','Salvar agora','save','class="outlined"')}
       ${button('saves','Trocar reino','layers','class="outlined"')}
@@ -679,11 +859,12 @@ export class HUD {
   showHelp() {
     this.modal('Controles do jogo',`<dl class="help-content">
       <dt>Vista aérea</dt><dd>Use WASD ou as setas para deslocar a câmera. Arraste para girar e use a roda para aproximar.</dd>
-      <dt>Exploração</dt><dd>Use WASD ou as setas. Arraste para olhar ou pressione J para capturar o mouse. Use E próximo a um portão.</dd>
+      <dt>Exploração</dt><dd>Use WASD ou as setas e segure Shift para correr. Arraste para olhar ou pressione J para capturar o mouse. Use E próximo a um portão.</dd>
       <dt>Construção</dt><dd>Escolha uma peça em Construir e clique ou toque em cada local livre para comprar e colocar uma cópia. Use Esc ou o botão X para sair. R gira a prévia, Shift + R gira no sentido contrário, as setas movem e Enter coloca.</dd>
       <dt>Edição</dt><dd>Selecione uma peça para ver as ações ao redor dela. Use Mover e clique ou toque em uma área livre. Delete exclui e Ctrl + Z desfaz. Mover e girar são gratuitos.</dd>
       <dt>Limpeza</dt><dd>Clique ou toque numa árvore natural ou pedra para removê-la. Para limpar um trecho, escolha Limpar área nas ações do obstáculo, marque o canto oposto e confirme. Se uma construção estiver bloqueada, use Limpar terreno na prévia.</dd>
-      <dt>Modo linha</dt><dd>Escolha um caminho ou muralha, ative Linha e marque o início e o fim no terreno. A linha inteira é desfeita em uma ação.</dd>
+      <dt>Compra rápida de estrada</dt><dd>Escolha terra batida, pedra, cascalho ou lajes e marque o início e o fim. O traçado preserva casas e árvores, reaproveita pisos existentes e só é comprado após remover pedras ou escolher um caminho sem água.</dd>
+      <dt>Modo linha</dt><dd>Nas calçadas e muralhas, ative Linha e marque o início e o fim. A linha inteira é desfeita em uma ação.</dd>
       <dt>Celular</dt><dd>Arraste o cenário com um dedo. Use dois dedos para deslocar ou aproximar.</dd>
       </dl><div class="modal-actions">${button('free','Câmera livre','compass','class="outlined"')}${button('overview','Visão geral','crosshair','class="outlined"')}</div>`);
   }
@@ -691,7 +872,6 @@ export class HUD {
     this.visit.hidden=!guest;
     if(!guest)return;
     this.visit.innerHTML=`<div><strong>${escapeHTML(guest.name)}</strong><small>${guest.kind==='npc'?'NPC · ':''}Reino de ${escapeHTML(guest.alias)}${count?` · ${count} ${count===1?'visitante':'visitantes'}`:''}</small></div>${button('leave','Voltar ao meu reino','log-out','class="compact"')}`;
-    refreshIcons();
   }
 }
 

@@ -7,19 +7,22 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { catalogue, terrainPaving } from '../src/core/catalog.js';
 import { riverBridgeDeck,sluiceAngle,sluiceBottom,sluiceLeafHeight,sluicePierTransform,sluicePlane } from '../src/core/water-structures.js';
 import { buildingLevel, buildingStyle, buildingUpgrade, buildingYield } from '../src/core/building-levels.js';
-import { completeTraining, countTroops, trainTroop, troopTypes } from '../src/core/army.js';
+import { armyPower, completeTraining, countTroops, trainTroop, troopTypes } from '../src/core/army.js';
 import { findMission, missionProgress, missionStats, missionStatus } from '../src/core/missions.js';
 import { fortificationLevel,isVillageGate,isVillageWall,villageWallId } from '../src/core/fortifications.js';
 import { lakeGateId,villageGatePositions,villagePerimeterBounds,villageWallSections,waterGates,worldObjects } from '../src/world/perimeter.js';
-import { buildingFoundation, checkPlacement, collidersOverlap, containsPoint, footprint, foundationSlopeTarget, getLineCandidate, landscapeObstacles, linePositions, objectHeight, sidewalkTread, snapPlacement, supportHeight, worldBoxes } from '../src/core/geometry.js';
-import { collectTax, economy, edit, emptyKingdom, expansionCost, starterKingdom, upgradeStarter, validatedKingdom } from '../src/core/kingdom.js';
-import { buildingEconomy,defaultEconomyRules,setEconomyRules,validatedEconomyRules } from '../src/core/economy-rules.js';
+import { buildingFoundation, checkPlacement, collidersOverlap, containsPoint, footprint, foundationSlopeTarget, getLineCandidate,
+  getQuickRoadLine, gradedLandHeight, joinedSlopeHeight, landscapeObstacles, linePositions, objectHeight,
+  sidewalkTread, snapPlacement, supportHeight, worldBoxes } from '../src/core/geometry.js';
+import { collectTax, economy, edit, emptyKingdom, expansionCost, expansionPrice, kingdomFortificationUpgrade,
+  starterKingdom, upgradeStarter, validatedKingdom, villageWallPrice } from '../src/core/kingdom.js';
+import { buildingEconomy,buildingLevels,defaultEconomyRules,setEconomyRules,validatedEconomyRules } from '../src/core/economy-rules.js';
 import { makeKingdom } from '../src/world/demo.js';
-import { lakeCenter,lakeChannels,riverWidth,waterShoreline } from '../src/world/hydrology.js';
+import { lakeCenter,lakeChannels,riverWidth,waterShoreline,westLakeCenter } from '../src/world/hydrology.js';
 import { BAND, BASE, bounds, expansionBounds, expansionOptions, inWater, landHeight, landscapeCell, riverX, terrainHeight, visibleTerrainHeight, waterLevel } from '../src/world/terrain-data.js';
 import { Terrain } from '../src/world/terrain-render.js';
 import { lotAt } from '../src/world/lots.js';
-import { drapePaving, makeFoundationSlope, sidewalkStepMaterial, steppedSidewalkGeometry } from '../src/world/foundation-slope.js';
+import { drapePaving, makeFoundationSlope, makeSlopeChunk, sidewalkStepMaterial, steppedSidewalkGeometry } from '../src/world/foundation-slope.js';
 import { makeRouteGraph, route } from '../src/world/traffic.js';
 import { blockedAt, CollisionGrid, supportHeightWrapper, WalkSurfaces } from '../src/world/walk.js';
 import { wireAdvancedCastle,wireStockade } from '../src/models/stockade.js';
@@ -27,13 +30,24 @@ import { fitHousing } from '../src/models/housing.js';
 import { readFortificationKit } from '../src/models/fortifications.js';
 import { animateModel, tracks } from '../src/models/animation.js';
 import { addStableHorseShadows } from '../src/models/citizens.js';
-import { barnCapacity, foodStorage } from '../src/core/food-storage.js';
+import { barnCapacity, foodCycle, foodStorage } from '../src/core/food-storage.js';
 import { road } from '../src/models/props.js';
 import { KingdomCamera } from '../src/world/camera.js';
 
 const piece=(type,x,z,rotation=0,id=type,extra={})=>({id,type,x,z,rotation,...extra});
 const stateWith=(...objects)=>({...emptyKingdom(),objects});
-const legacyKingdom=()=>stateWith(piece('stockade',-14,-22,0,'v-0',{open:true,wallLevel:1}),piece('hut',8,10));
+function clearedKingdom(now){
+  const state=emptyKingdom(now);
+  const radius=BASE/BAND;
+  for(let cz=-radius;cz<radius;cz++){
+    for(let cx=-radius;cx<radius;cx++){
+      state.removedLandscape.push(...landscapeCell(cx,cz,state.seed).map(point=>point.id));
+    }
+  }
+  return state;
+}
+const clearedStateWith=(...objects)=>({...clearedKingdom(),objects});
+const legacyKingdom=()=>({...stateWith(piece('stockade',-14,-22,0,'v-0',{open:true,wallLevel:1}),piece('hut',8,10)),gold:100_000});
 
 test('regras publicadas afetam construção, melhoria, população, arrecadação e estoque',()=>{
   const rules=defaultEconomyRules();
@@ -48,7 +62,7 @@ test('regras publicadas afetam construção, melhoria, população, arrecadaçã
     assert.equal(newRealm.objects.some(isVillageWall),false);
     assert.ok(validatedKingdom(newRealm));
     assert.equal(edit(newRealm,{kind:'buy-village-wall'}).error,undefined);
-    const state=emptyKingdom(10000);
+    const state=clearedKingdom(10000);
     const result=edit(state,{kind:'place',points:[piece('hut',0,0)]});
     assert.equal(result.error,undefined);
     assert.equal(state.gold,1870);
@@ -62,7 +76,7 @@ test('regras publicadas afetam construção, melhoria, população, arrecadaçã
     assert.deepEqual(state.resources,{wood:3,stone:8});
     assert.deepEqual(validatedKingdom(state),state);
     const tavern=piece('tavern',12,0,0,'tavern',{level:5});
-    const extended=stateWith(tavern);
+    const extended=clearedStateWith(tavern);
     assert.equal(buildingUpgrade(tavern),null);
     rules.buildings.tavern=Array.from({length:6},()=>rules.buildings.hut[0]);
     assert.equal(setEconomyRules(rules),true);
@@ -71,7 +85,7 @@ test('regras publicadas afetam construção, melhoria, população, arrecadaçã
   }finally{setEconomyRules(defaultEconomyRules());}
 });
 
-test('ordem pública soma níveis e aplica bônus apenas a cada 100 pontos completos',()=>{
+test('ordem pública soma níveis e o bônus adicional usa grupos completos de 100 pontos',()=>{
   const rules=defaultEconomyRules();
   rules.publicOrderBonus=5.5;
   rules.buildings.hut=[{cost:100,homes:0,jobs:0,gold:200,resource:'wood',quantity:4,publicOrder:49}];
@@ -80,17 +94,17 @@ test('ordem pública soma níveis e aplica bônus apenas a cada 100 pontos compl
   rules.buildings.statue=[{...bench,publicOrder:100}];
   try{
     assert.equal(setEconomyRules(rules),true);
-    const state=stateWith(piece('hut',0,0),piece('bench',6,0));
-    assert.deepEqual(economy(state),{homes:0,jobs:0,filled:0,income:200,publicOrder:99,bonusPercent:0,bonusGold:0,production:{wood:4}});
+    const state=clearedStateWith(piece('hut',0,0),piece('bench',6,0));
+    assert.deepEqual(economy(state),{homes:0,housingCapacity:0,jobs:0,filled:0,income:398,orderGold:198,publicOrder:99,positiveOrder:99,negativeOrder:0,naturalOrder:0,productionPercent:99,bonusPercent:0,bonusGold:0,production:{wood:8}});
     assert.equal(edit(state,{kind:'upgrade-building',id:'bench'}).error,undefined);
     assert.equal(economy(state).publicOrder,100);
-    assert.equal(economy(state).income,211);
+    assert.equal(economy(state).income,411);
     state.objects.push(piece('statue',9,0));
     assert.equal(economy(state).bonusPercent,11);
     assert.equal(economy(state).bonusGold,22);
     assert.equal(collectTax(state,state.nextTaxAt),true);
-    assert.deepEqual(state.resources,{wood:4});
-    assert.equal(state.gold,5202);
+    assert.deepEqual(state.resources,{wood:12});
+    assert.equal(state.gold,5602);
     assert.equal(buildingEconomy('bench',2).quantity,0);
     assert.equal(validatedEconomyRules({...rules,publicOrderBonus:5.555}),null);
   }finally{setEconomyRules(defaultEconomyRules());}
@@ -105,13 +119,67 @@ test('regras salvas antes da ordem pública continuam válidas',()=>{
   assert.deepEqual(migrated.buildings.bench,[{cost:20,homes:0,jobs:0,gold:0,resource:'',quantity:0,publicOrder:10}]);
 });
 
+test('ordem pública aceita pontos negativos e aplica apenas o valor do nível atual',()=>{
+  const rules=defaultEconomyRules();
+  rules.publicOrderBonus=5;
+  rules.buildings.hut=buildingLevels('hut',rules).slice(0,2);
+  rules.buildings.hut[0].publicOrder=-40;
+  rules.buildings.hut[1].publicOrder=155;
+  rules.buildings.bench=[{...buildingEconomy('bench',1,rules),publicOrder:-5}];
+  assert.equal(setEconomyRules(rules),true);
+  try{
+    const house=piece('hut',0,0);
+    const state=clearedStateWith(house,piece('bench',8,0));
+    assert.equal(economy(state).publicOrder,-45);
+    assert.equal(economy(state).bonusGold,0);
+    assert.equal(economy(state).productionPercent,-45);
+    assert.equal(edit(state,{kind:'upgrade-building',id:house.id}).error,undefined);
+    assert.equal(economy(state).publicOrder,150);
+    assert.equal(economy(state).productionPercent,142.9);
+    assert.equal(edit(state,{kind:'remove',id:'bench'}).error,undefined);
+    assert.equal(economy(state).publicOrder,155);
+    const invalid=structuredClone(rules);
+    invalid.buildings.bench[0].publicOrder=Number.MIN_SAFE_INTEGER-1;
+    assert.equal(validatedEconomyRules(invalid),null);
+  }finally{setEconomyRules(defaultEconomyRules());}
+});
+
+test('ordem pública aceita valores altos e conserva a diferença exata entre os lados',()=>{
+  const rules=defaultEconomyRules();
+  const largest=Number.MAX_SAFE_INTEGER;
+  rules.buildings.bench=[{...buildingEconomy('bench',1,rules),publicOrder:largest}];
+  rules.buildings.statue=[{...buildingEconomy('statue',1,rules),publicOrder:-largest}];
+  rules.buildings.fountain=[{...buildingEconomy('fountain',1,rules),publicOrder:20001}];
+  assert.ok(validatedEconomyRules(rules));
+  const state=clearedStateWith(piece('bench',2,0),piece('bench',4,0,0,'bench-2'),
+    piece('statue',6,0),piece('statue',8,0,0,'statue-2'),piece('fountain',10,0));
+  const report=economy(state,rules);
+  assert.equal(report.publicOrder,20001);
+  assert.equal(report.positiveOrder,2n*BigInt(largest)+20001n);
+  assert.equal(report.negativeOrder,2n*BigInt(largest));
+  assert.equal(economy(clearedStateWith(piece('fountain',10,0)),rules).productionPercent,20001);
+});
+
+test('taludes aplicados e comportas do mapa contribuem com a ordem configurada',()=>{
+  const rules=defaultEconomyRules();
+  rules.buildings.hut=[{...buildingEconomy('hut',1,rules),publicOrder:-11}];
+  rules.buildings.terrainSlope=[{...buildingEconomy('terrainSlope',1,rules),publicOrder:15}];
+  rules.buildings.waterGate=[{...buildingEconomy('waterGate',1,rules),publicOrder:-7}];
+  const state=clearedStateWith(piece('hut',0,0,0,'hut',{landscaped:true}),piece('bench',8,0));
+  const report=economy(state,rules);
+  assert.equal(report.publicOrder,7);
+  assert.equal(report.positiveOrder,25);
+  assert.equal(report.negativeOrder,18);
+  assert.equal(report.productionPercent,5.9);
+});
+
 test('catálogo tem todas as construções, fortificações, decorações e brasões',()=>{
   const count=group=>Object.values(catalogue).filter(item=>item.category===group).length;
-  assert.equal(count('housing')+count('trade')+count('civic')+count('castle'),25);
+  assert.equal(count('housing')+count('trade')+count('civic')+count('castle'),26);
   assert.equal(count('walls'),13);
   assert.deepEqual(Object.values(catalogue).filter(item=>item.category==='walls'&&item.purchasable)
     .map(item=>item.id),['villageWall','woodGate','palisade']);
-  assert.equal(count('roads'),14);
+  assert.equal(count('roads'),18);
   assert.equal(count('decor'),20);
   assert.equal(count('green'),14);
   assert.equal(count('banners'),12);
@@ -188,6 +256,45 @@ test('o talude comprado adapta a base girada, sustenta o caminho e persiste com 
   assert.equal(state.gold,before);
   assert.equal(state.objects[0].landscaped,undefined);
   assert.ok(supportHeightWrapper(x,z,state,Infinity)<paved-1);
+});
+
+test('taludes vizinhos suavizam a crista e respeitam a altura de cada base',()=>{
+  const {seed,territory}=emptyKingdom();
+  const first={plot:{x:-140,z:-98,w:4,d:4},run:8,top:5};
+  const second={plot:{...first.plot,x:-128},run:8,top:5};
+  const sample=(x,foundations=[first,second])=>joinedSlopeHeight(foundations,x,-98,seed,territory,0);
+  const join=sample(-134);
+  assert.ok(join>sample(-134,[first]));
+  assert.ok(Math.abs(sample(-134-.02)-join)<.001);
+  assert.ok(Math.abs(sample(-134+.02)-join)<.001);
+  const lower={...second,top:1};
+  assert.equal(sample(-130,[first,lower]),lower.top);
+  assert.ok(Math.abs(sample(-130.01,[first,lower])-lower.top)<.001);
+});
+
+test('a emenda dos setores de talude compartilha alturas e normais com o terreno caminhável',()=>{
+  const left=piece('peasant',-148,104,1,'left-slope',{landscaped:true});
+  const right=piece('peasant',-136,104,1,'right-slope',{landscaped:true});
+  const state=stateWith(left,right), {seed,territory}=state;
+  const foundations=state.objects.map(object=>buildingFoundation(object,seed,territory));
+  assert.ok(foundations.every(foundation=>foundation.visible));
+  const west=makeSlopeChunk(-13,8,foundations,state),east=makeSlopeChunk(-12,8,foundations,state);
+  const edge=mesh=>{
+    const {position,normal}=mesh.geometry.attributes;
+    const result=[];
+    for(let i=0;i<position.count;i++){
+      if(position.getX(i)!==-144)continue;
+      const z=position.getZ(i),y=position.getY(i);
+      assert.ok(Math.abs(y+.016-gradedLandHeight(-144,z,state.objects,seed,territory))<.0001);
+      result.push([z,y,normal.getX(i),normal.getY(i),normal.getZ(i)]);
+    }
+    return result;
+  };
+  assert.ok(west&&east);
+  assert.equal(edge(west).length,31);
+  assert.deepEqual(edge(west),edge(east));
+  west.geometry.dispose();
+  east.geometry.dispose();
 });
 
 test('calçadas giradas compartilham o perfil da borda em toda a descida do talude',()=>{
@@ -268,6 +375,71 @@ test('a calçada com degraus vira com a peça e usa o mesmo piso no desenho e na
   geometry.dispose();
 });
 
+test('as peças de curva encaixam nas bordas e deixam o canto exterior livre',()=>{
+  for(const type of ['dirtCorner','cobblesCorner','gravelCorner','pavingCorner']){
+    const model=new Group();
+    road(model,type);
+    model.updateMatrixWorld(true);
+    const ray=new Raycaster();
+    for(const [x,z,covered] of [[.99,-.9,true],[-.9,.99,true],[0,0,true],[-.9,-.9,false]]){
+      ray.set(new Vector3(x,2,z),new Vector3(0,-1,0));
+      assert.equal(ray.intersectObject(model,true).length>0,covered,`${type} em ${x},${z}`);
+    }
+  }
+  const state=emptyKingdom();
+  const placed=edit(state,{kind:'place',points:[piece('dirtCorner',0,0,3)]});
+  assert.equal(placed.error,undefined);
+  assert.equal(validatedKingdom(state).objects[0].rotation,3);
+  const plan=getQuickRoadLine(state,'dirt',{x:-2,z:0},{x:0,z:2});
+  assert.ok(plan.points.every(point=>point.type==='dirt'));
+  assert.equal(getQuickRoadLine(state,'dirt',{x:0,z:0},{x:0,z:0}).total,0);
+});
+
+test('compra rápida conecta os dois pontos, preserva casas e reaproveita pisos',()=>{
+  const house=piece('hut',0,0),floor=piece('cobbles',0,2);
+  const state=stateWith(house,floor);
+  const from={x:-4,z:0},to={x:6,z:4};
+  const action={kind:'buy-road-line',type:'dirt',from,to};
+  const plan=getQuickRoadLine(state,'dirt',from,to);
+  assert.equal(plan.reason,'');
+  assert.equal(plan.points.length,7);
+  assert.ok(plan.points.some(point=>checkPlacement(state,point)==='A área está ocupada.'));
+  const complete=getQuickRoadLine(stateWith(house),'dirt',from,to).points;
+  assert.equal(complete.length,8);
+  assert.deepEqual(complete[0],{type:'dirt',...from,rotation:0});
+  assert.deepEqual(complete.at(-1),{type:'dirt',...to,rotation:0});
+  assert.ok(complete.slice(1).every(({x,z},i)=>Math.abs(x-complete[i].x)+Math.abs(z-complete[i].z)===2));
+  const balance=state.gold;
+  const purchase=edit(state,action);
+  assert.equal(purchase.error,undefined);
+  assert.equal(state.gold,balance-plan.total);
+  assert.ok(state.objects.includes(house)&&state.objects.includes(floor));
+  assert.equal(edit(state,action).error,'O traçado já tem estrada.');
+  assert.equal(edit(state,{kind:'undo',change:purchase.undo}).error,undefined);
+  assert.deepEqual(state.objects,[house,floor]);
+  assert.equal(state.gold,balance);
+});
+
+test('compra rápida ignora árvores e bloqueia a linha inteira com rocha ou água',()=>{
+  const state=emptyKingdom();
+  const obstacles=landscapeCell(-1,-4,state.seed);
+  const tree=obstacles.find(point=>point.id==='-1,-4:8');
+  const rock=obstacles.find(point=>point.type==='rock');
+  assert.ok(tree&&rock);
+  assert.equal(edit(state,{kind:'buy-road-line',type:'dirt',from:tree,to:tree}).error,undefined);
+  assert.deepEqual(state.removedLandscape,[]);
+  const action={kind:'buy-road-line',type:'gravel',from:rock,to:rock};
+  const plan=getQuickRoadLine(state,'gravel',rock,rock);
+  assert.ok(plan.clearRocks.includes(rock.id));
+  assert.match(edit(state,action).error,/pedras/);
+  assert.equal(edit(state,{kind:'clear-landscape',ids:plan.clearRocks}).error,undefined);
+  assert.equal(edit(state,action).error,undefined);
+  const x=riverX(0,state.seed),gold=state.gold,count=state.objects.length;
+  assert.match(edit(state,{kind:'buy-road-line',type:'cobbles',from:{x:x-25,z:0},to:{x:x+25,z:0}}).error,/água/);
+  assert.equal(state.gold,gold);
+  assert.equal(state.objects.length,count);
+});
+
 test('remover uma árvore natural libera o lote e a passagem, persiste e permite desfazer',()=>{
   const state=emptyKingdom();
   const tree=landscapeCell(-1,-4,state.seed).find(point=>point.id==='-1,-4:8');
@@ -280,8 +452,14 @@ test('remover uma árvore natural libera o lote e a passagem, persiste e permite
   assert.equal(terrain.isSolid(tree.x,tree.z,0),true);
   assert.equal(checkPlacement(state,hut),'Há vegetação ou rocha no local.');
   assert.ok(edit(state,{kind:'clear-landscape',ids:['5,0:0']}).error);
+  const initialOrder=economy(state).publicOrder;
+  const standing=[...terrain.vegetation.values()].filter(region=>region.owned)
+    .reduce((total,region)=>total+region.visible.length,0);
+  assert.ok(standing>0);
+  assert.equal(initialOrder,standing*5);
   const removal=edit(state,{kind:'clear-landscape',ids:[tree.id]});
   assert.equal(removal.error,undefined);
+  assert.equal(economy(state).publicOrder,initialOrder-5);
   assert.ok(edit(state,{kind:'clear-landscape',ids:[tree.id]}).error);
   assert.equal(terrain.update(state.seed,state.territory,false,state.removedLandscape),true);
   assert.equal(terrain.root,root);
@@ -299,6 +477,7 @@ test('remover uma árvore natural libera o lote e a passagem, persiste e permite
   assert.ok(edit(state,{kind:'undo',change:removal.undo},tree).error);
   assert.deepEqual(state.removedLandscape,[tree.id]);
   assert.equal(edit(state,{kind:'undo',change:removal.undo}).error,undefined);
+  assert.equal(economy(state).publicOrder,initialOrder);
   terrain.update(state.seed,state.territory,false,state.removedLandscape);
   assert.equal(terrain.pickObstacle(ray,100),tree.id);
   assert.equal(terrain.isSolid(tree.x,tree.z,0),true);
@@ -326,10 +505,12 @@ test('limpar área remove rochas e árvores do lote e restaura apenas a limpeza 
   assert.equal(terrain.pickObstacle(rockRay,rock.size),rock.id);
   assert.equal(terrain.rockNear(rock.x+.32,rock.z,.55),rock.id);
   const ids=obstacles.map(point=>point.id);
+  const initialOrder=economy(state).publicOrder;
   assert.ok(edit(state,{kind:'clear-landscape',ids:[...ids,'5,0:0']}).error);
   assert.deepEqual(state.removedLandscape,[alreadyRemoved]);
   const clearing=edit(state,{kind:'clear-landscape',ids});
   assert.equal(clearing.error,undefined);
+  assert.equal(economy(state).publicOrder,initialOrder-5*ids.length);
   terrain.update(state.seed,state.territory,false,state.removedLandscape);
   assert.equal(terrain.isSolid(rock.x,rock.z,0),false);
   assert.equal(terrain.obstacleAt(tree.id),undefined);
@@ -340,6 +521,7 @@ test('limpar área remove rochas e árvores do lote e restaura apenas a limpeza 
   edit(state,{kind:'undo',change:clearing.undo});
   terrain.update(state.seed,state.territory,false,state.removedLandscape);
   assert.deepEqual(state.removedLandscape,[alreadyRemoved]);
+  assert.equal(economy(state).publicOrder,initialOrder);
   assert.equal(terrain.isSolid(rock.x,rock.z,0),true);
   assert.equal(checkPlacement(state,build),'Há vegetação ou rocha no local.');
 });
@@ -488,7 +670,8 @@ test('o leito do rio sobe até a superfície e a água guarda a profundidade par
     assert.ok(terrainHeight(bank+side*2,z,seed,territory)>waterLevel);
   }
   const terrain=new Terrain(new Scene(),seed,territory);
-  const {position,waterShape}=terrain.root.getObjectByName('Rio, canais e lago').geometry.attributes;
+  const surface=terrain.root.getObjectByName('Rio, canais e lago');
+  const {position,waterShape}=surface.geometry.attributes;
   assert.equal(position.count,waterShape.count);
   let shoreline=0,deep=0;
   for(let i=0;i<waterShape.count;i++){
@@ -496,10 +679,20 @@ test('o leito do rio sobe até a superfície e a água guarda a profundidade par
     if(waterShape.getX(i)>2.2)deep++;
   }
   assert.ok(shoreline>0&&deep>0);
+  const {x:lakeX,z:lakeZ}=westLakeCenter;
+  assert.equal(inWater(lakeX,lakeZ,seed),true);
+  assert.equal(inWater(-76,176,seed),false);
+  assert.equal(inWater(-16,lakeZ,seed),false);
+  assert.ok(terrainHeight(lakeX,lakeZ,seed,territory)<waterLevel-2);
+  const ray=new Raycaster(new Vector3(lakeX,20,lakeZ),new Vector3(0,-1,0));
+  assert.ok(Math.abs(ray.intersectObject(surface)[0].point.y-waterLevel)<1e-5);
+  const state={...emptyKingdom(),seed,territory};
+  assert.equal(checkPlacement(state,piece('hut',lakeX,lakeZ)),'Use uma ponte ou passarela sobre a água.');
 });
 
 test('comportas substituem o muro sobre a água e guardam o estado aberto ou fechado',()=>{
   const state=emptyKingdom();
+  state.gold=100_000;
   assert.equal(edit(state,{kind:'buy-village-wall'}).error,undefined);
   const {north,south}=villagePerimeterBounds(state.territory);
   for(const z of [north,south]){
@@ -522,6 +715,7 @@ test('comportas substituem o muro sobre a água e guardam o estado aberto ou fec
 
 test('travessias da muralha ganham torres niveladas dos dois lados sem ocupar a abertura',()=>{
   const legacy=emptyKingdom(),lots=starterKingdom(1);
+  legacy.gold=100_000;
   assert.equal(edit(legacy,{kind:'buy-village-wall'}).error,undefined);
   lots.gold=100_000;
   for(let x=2;x<=7;x++)for(const z of [-2,-1,0,1]){
@@ -614,27 +808,30 @@ test('a loja instala um perímetro no território já ampliado, cobra uma vez e 
   assert.equal(edit(state,{kind:'expand',direction:'west'}).error,undefined);
   assert.equal(villageWallSections(state).length,0);
   const before=structuredClone(state);
+  const price=villageWallPrice(state).cost;
   const purchase=edit(state,{kind:'buy-village-wall'});
   assert.equal(purchase.error,undefined);
-  assert.equal(state.gold,before.gold-catalogue.villageWall.price);
+  assert.equal(state.gold,before.gold-price);
   assert.equal(purchase.objects.length,4);
   assert.ok(purchase.objects.every(object=>object.wallLevel===1));
   assert.equal(state.objects.find(object=>object.id==='per-6').x,-212);
   assert.ok(villageWallSections(state).some(section=>section.x===-212));
   assert.ok(edit(state,{kind:'buy-village-wall'}).error);
-  assert.equal(state.gold,before.gold-catalogue.villageWall.price);
+  assert.equal(state.gold,before.gold-price);
   assert.deepEqual(validatedKingdom(state),state);
   edit(state,{kind:'undo',change:purchase.undo});
   assert.deepEqual(state,before);
   assert.equal(upgradeStarter(state).objects.some(isVillageWall),false);
 
-  const poor={...emptyKingdom(),gold:catalogue.villageWall.price-1};
+  const poor=emptyKingdom();
+  poor.gold=villageWallPrice(poor).cost-1;
   assert.ok(edit(poor,{kind:'buy-village-wall'}).error);
   assert.equal(poor.objects.length,0);
   assert.ok(edit(state,{kind:'place',points:[piece('villageWall',0,0)]}).error);
   const blocked=stateWith(piece('hut',0,-176));
+  blocked.gold=100_000;
   assert.match(edit(blocked,{kind:'buy-village-wall'}).error,/traçado/);
-  assert.equal(blocked.gold,5000);
+  assert.equal(blocked.gold,100_000);
   assert.equal(blocked.objects.length,1);
 });
 
@@ -693,9 +890,10 @@ test('muralha inteira, portões e castelo têm melhorias independentes e revers�
   const gate=state.objects.find(isVillageGate);
   edit(state,{kind:'gate',id:gate.id});
   const before=structuredClone(state);
+  const cost=villageWallSections(state).filter(section=>section.type==='wall').length*36;
   const result=edit(state,{kind:'upgrade-walls',id:villageWallId});
   assert.equal(result.error,undefined);
-  assert.equal(state.gold,before.gold-850);
+  assert.equal(state.gold,before.gold-cost);
   assert.deepEqual(result.objects.map(object=>object.id),[villageWallId]);
   assert.ok(villageWallSections(state).every(section=>section.wallLevel===2));
   assert.ok(state.objects.filter(isVillageGate).every(object=>object.wallLevel===1));
@@ -707,7 +905,7 @@ test('muralha inteira, portões e castelo têm melhorias independentes e revers�
   assert.ok(edit(state,{kind:'move',id:villageWallId,x:10,z:10,rotation:0}).error);
   const gateResult=edit(state,{kind:'upgrade-gate',id:gate.id});
   assert.equal(gateResult.error,undefined);
-  assert.equal(state.gold,before.gold-850-250);
+  assert.equal(state.gold,before.gold-cost-250);
   assert.deepEqual(gateResult.objects.map(object=>[object.id,object.wallLevel,object.open]),[[gate.id,2,false]]);
   const saved=validatedKingdom(state);
   assert.deepEqual(saved,state);
@@ -724,6 +922,50 @@ test('muralha inteira, portões e castelo têm melhorias independentes e revers�
   const placed=edit(separate,{kind:'place',points:[piece('palisade',0,0,0,'wall',{wallLevel:2})]}).objects[0];
   assert.equal(placed.wallLevel,1);
   assert.equal(edit(separate,{kind:'upgrade-walls',id:placed.id}).objects[0].wallLevel,2);
+});
+
+test('muralha usa o preço da paliçada por nível e lotes pagam apenas pelos trechos extras',()=>{
+  const rules=defaultEconomyRules();
+  rules.starterWall=false;
+  rules.buildings.palisade=buildingLevels('palisade',rules).slice(0,5);
+  rules.buildings.palisade[0].cost=36;
+  rules.buildings.palisade[4].cost=176;
+  try{
+    assert.ok(setEconomyRules(rules));
+    const state=starterKingdom(1);
+    state.gold=100_000;
+    const sections=()=>villageWallSections(state).filter(section=>section.type==='wall').length;
+    assert.equal(expansionCost(state,'0,2'),620);
+    const purchase=edit(state,{kind:'buy-village-wall'});
+    assert.equal(purchase.undo.gold,sections()*36);
+    assert.equal(state.gold,100_000-purchase.undo.gold);
+    for(let level=2;level<=4;level++){
+      assert.equal(edit(state,{kind:'upgrade-walls',id:villageWallId}).objects[0].wallLevel,level);
+    }
+    const improvement=kingdomFortificationUpgrade(state,state.objects.find(isVillageWall));
+    assert.equal(improvement.cost,sections()*176);
+    const poor={...state,gold:improvement.cost-1};
+    assert.match(edit(poor,{kind:'upgrade-walls',id:villageWallId}).error,/insuficientes/);
+    assert.deepEqual(poor.objects,state.objects);
+    const upgraded=edit(state,{kind:'upgrade-walls',id:villageWallId});
+    assert.equal(upgraded.undo.gold,improvement.cost);
+    assert.equal(upgraded.objects[0].wallLevel,5);
+
+    const before=structuredClone(state), oldCount=sections();
+    const price=expansionPrice(state,'0,2');
+    const lot=edit(state,{kind:'expand',direction:'0,2'});
+    assert.ok(sections()>oldCount);
+    assert.equal(price.total,620+(sections()-oldCount)*176);
+    assert.equal(state.gold,before.gold-price.total);
+    assert.equal(expansionCost(state,'-1,2'),730);
+    const poorLot={...before,gold:price.total-1};
+    assert.match(edit(poorLot,{kind:'expand',direction:'0,2'}).error,/insuficientes/);
+    assert.deepEqual(poorLot.territory,before.territory);
+    edit(state,{kind:'undo',change:lot.undo});
+    assert.deepEqual(state,before);
+  }finally{
+    setEconomyRules(defaultEconomyRules());
+  }
 });
 
 test('muralha e portão progridem até 10, mantêm o portão fechado e preservam o progresso ao salvar',()=>{
@@ -980,7 +1222,7 @@ test('cada construção habitável soma sua lotação, inclusive em salvamentos 
   const restored=validatedKingdom(JSON.parse(JSON.stringify(stateWith(...buildings))));
   assert.equal(economy(restored).homes,126);
   const initial=makeKingdom('starter',1);
-  assert.deepEqual(economy(initial),{homes:12,jobs:7,filled:7,income:71,publicOrder:0,bonusPercent:0,bonusGold:0});
+  assert.deepEqual(economy(initial),{homes:12,housingCapacity:12,jobs:7,filled:7,income:71,orderGold:0,publicOrder:0,positiveOrder:0,negativeOrder:0,naturalOrder:0,productionPercent:0,bonusPercent:0,bonusGold:0});
 });
 
 test('melhorias cobram ouro, aumentam população e preservam o nível em cópias antigas e novas',()=>{
@@ -1438,37 +1680,177 @@ test('os dez celeiros dobram a capacidade e os modelos cabem nos lotes',async()=
   assert.equal(buildingUpgrade(state.objects[0]),null);
 });
 
-test('a produção de alimentos alimenta o estoque, aguarda espaço e sobrevive ao salvamento',()=>{
+test('serraria, pedreira, fazenda e padaria abastecem o estoque com a economia padrão',()=>{
+  const state=clearedKingdom(0);
+  const placed=edit(state,{kind:'place',points:[
+    piece('sawmill',-30,0),piece('quarry',30,0),piece('farm',0,22),
+    piece('bakery',0,-24),piece('barn',0,0)
+  ]});
+  assert.equal(placed.error,undefined);
+  assert.deepEqual(economy(state).production,{wood:20,stone:16,food:36});
+  assert.equal(collectTax(state,state.nextTaxAt),true);
+  assert.deepEqual(validatedKingdom(state).resources,{wood:20,stone:16,food:32});
+  assert.equal(edit(state,{kind:'remove',id:placed.objects[1].id}).error,undefined);
+  assert.equal(collectTax(state,state.nextTaxAt),true);
+  assert.deepEqual(state.resources,{wood:40,stone:16,food:64});
+});
+
+test('ordem pública ajusta a arrecadação e a produção, com piso zero por ciclo',()=>{
+  const rules=defaultEconomyRules();
+  rules.buildings.sawmill=[{...buildingEconomy('sawmill',1,rules),quantity:1000,gold:1000}];
+  rules.buildings.statue=[{...buildingEconomy('statue',1,rules),publicOrder:100}];
+  rules.buildings.bench=[{...buildingEconomy('bench',1,rules),publicOrder:-200}];
+  assert.equal(setEconomyRules(rules),true);
+  try{
+    const mill=piece('sawmill',-24,0);
+    const bench=piece('bench',12,0);
+    const statues=Array.from({length:13},(_,i)=>piece('statue',i*3,0,0,`statue-${i}`));
+    const state=clearedStateWith(mill);
+    assert.equal(economy(state).productionPercent,0);
+    assert.equal(economy(state).production.wood,1000);
+    assert.equal(economy(state).income,1000);
+    state.objects.push(bench);
+    assert.equal(economy(state).productionPercent,-200);
+    assert.equal(economy(state).production.wood,0);
+    assert.equal(collectTax(state,state.nextTaxAt),true);
+    assert.equal(state.resources,undefined);
+    assert.equal(state.gold,5000);
+    state.objects.push(statues[0]);
+    const mixed=economy(state);
+    assert.equal(mixed.positiveOrder,100);
+    assert.equal(mixed.negativeOrder,200);
+    assert.equal(mixed.publicOrder,-100);
+    assert.equal(mixed.productionPercent,-50);
+    assert.equal(mixed.orderGold,-500);
+    assert.equal(mixed.income,500);
+    assert.equal(collectTax(state,state.nextTaxAt),true);
+    assert.equal(state.resources.wood,500);
+    assert.equal(state.gold,5500);
+    state.objects.push(statues[1]);
+    assert.equal(economy(state).productionPercent,0);
+    assert.equal(economy(state).production.wood,1000);
+    state.objects.push(statues[2],statues[3]);
+    assert.equal(economy(state).productionPercent,66.7);
+    assert.equal(economy(state).production.wood,1667);
+    state.objects=[mill,...statues];
+    assert.equal(economy(state).productionPercent,1300);
+    assert.equal(collectTax(state,state.nextTaxAt),true);
+    assert.equal(state.resources.wood,14500);
+    assert.equal(state.gold,19500);
+    state.objects=[mill,...Array.from({length:6},(_,i)=>piece('bench',i*3,0,0,`bench-${i}`))];
+    assert.equal(economy(state).productionPercent,-1200);
+    assert.equal(collectTax(state,state.nextTaxAt),true);
+    assert.equal(state.resources.wood,14500);
+    assert.equal(state.gold,19500);
+  }finally{setEconomyRules(defaultEconomyRules());}
+});
+
+test('o celeiro limita a produção ao espaço disponível e preserva excedentes antigos',()=>{
   const rules=defaultEconomyRules();
   rules.buildings.farm=[{...buildingEconomy('farm',1,rules),quantity:280}];
   rules.buildings.bakery=[{...buildingEconomy('bakery',1,rules),quantity:40}];
   rules.buildings.sawmill=[{...buildingEconomy('sawmill',1,rules),resource:'wood',quantity:10}];
   assert.equal(setEconomyRules(rules),true);
   try {
-    const state=stateWith(piece('farm',-30,0),piece('bakery',25,0),piece('sawmill',42,0));
+    const state=clearedStateWith(piece('farm',-30,0),piece('bakery',25,0),piece('sawmill',42,0));
     collectTax(state,state.nextTaxAt);
-    assert.deepEqual(foodStorage(state),{capacity:0,stored:0,waiting:320});
+    assert.deepEqual(foodStorage(state),{capacity:0,stored:0,waiting:0});
     assert.deepEqual(state.resources,{wood:10});
     const first=edit(state,{kind:'place',points:[{type:'barn',x:0,z:0,rotation:0}]});
     assert.equal(first.error,undefined);
     const id=first.objects[0].id;
-    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:70});
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:0,waiting:0});
     collectTax(state,state.nextTaxAt);
-    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:390});
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:0});
+    collectTax(state,state.nextTaxAt);
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:0});
     const upgrade=edit(state,{kind:'upgrade-building',id});
     assert.equal(upgrade.error,undefined);
-    assert.deepEqual(foodStorage(state),{capacity:500,stored:500,waiting:140});
+    assert.deepEqual(foodStorage(state),{capacity:500,stored:250,waiting:0});
+    collectTax(state,state.nextTaxAt);
+    assert.deepEqual(foodStorage(state),{capacity:500,stored:500,waiting:0});
     const second=edit(state,{kind:'place',points:[{type:'barn',x:0,z:12,rotation:0}]});
     assert.equal(second.error,undefined);
-    assert.deepEqual(foodStorage(state),{capacity:750,stored:640,waiting:0});
+    assert.deepEqual(foodStorage(state),{capacity:750,stored:500,waiting:0});
     assert.equal(edit(state,{kind:'remove',id}).error,undefined);
-    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:390});
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:250});
     assert.deepEqual(validatedKingdom(structuredClone(state)),state);
-    assert.deepEqual(state.resources,{wood:20,food:250});
+    assert.deepEqual(state.resources,{wood:40,food:250});
     const legacy=validatedKingdom({...state,foodPending:undefined,resources:{food:600}});
     assert.deepEqual(foodStorage(legacy),{capacity:250,stored:250,waiting:350});
     assert.equal(validatedKingdom({...state,foodPending:-1}),null);
   }finally{setEconomyRules(defaultEconomyRules());}
+});
+
+test('moradores e tropas treinadas consomem as rações configuradas a cada ciclo',()=>{
+  const rules=defaultEconomyRules();
+  delete rules.residentFood;
+  delete rules.troopFood;
+  const migrated=validatedEconomyRules(rules);
+  assert.equal(migrated.residentFood,1);
+  assert.deepEqual(Object.values(migrated.troopFood),[2,2,3,4,5,6,7,8,9,10]);
+  assert.equal(validatedEconomyRules({...rules,troopFood:{recruit:-1}}),null);
+  assert.equal(validatedEconomyRules({...rules,troopFood:{unknown:2}}),null);
+  assert.equal(validatedEconomyRules({...rules,residentFood:1.5}),null);
+  rules.residentFood=2;
+  rules.troopFood={recruit:3,archer:5};
+  rules.buildings.farm=[{...buildingEconomy('farm',1,rules),homes:0}];
+  rules.buildings.barracks=[{...buildingEconomy('barracks',1,rules),homes:0}];
+  try{
+    assert.ok(setEconomyRules(rules));
+    const state=clearedStateWith(piece('peasant',-16,0),piece('barn',0,0),piece('farm',16,0),piece('barracks',-30,0));
+    state.resources={food:250};
+    state.army={reserve:{recruit:2,archer:1},orders:[{barracks:'barracks',unit:'recruit',amount:10,readyAt:Date.now()+60000}]};
+    const report=economy(state);
+    assert.equal(report.homes,5);
+    assert.deepEqual(foodCycle(state,report.homes,report.production.food,validatedEconomyRules(rules)),
+      {residents:10,soldiers:11,demand:21,produced:21,shortage:0});
+    collectTax(state,state.nextTaxAt);
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:0});
+    state.foodPending=25;
+    collectTax(state,state.nextTaxAt);
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:250,waiting:4});
+    state.objects=state.objects.filter(object=>object.type!=='farm');
+    state.resources.food=7;
+    collectTax(state,state.nextTaxAt);
+    assert.deepEqual(foodStorage(state),{capacity:250,stored:0,waiting:0});
+  }finally{setEconomyRules(defaultEconomyRules());}
+});
+
+test('escassez avisa antes das perdas, preserva as vagas e recupera moradores com produção suficiente',()=>{
+  const state=clearedStateWith(piece('peasant',-16,0),piece('barn',0,0));
+  state.army={reserve:{recruit:10,archer:2},orders:[]};
+  collectTax(state,state.nextTaxAt);
+  assert.equal(state.foodShortage,true);
+  assert.equal(economy(state).homes,5);
+  assert.equal(countTroops(state),12);
+  collectTax(state,state.nextTaxAt);
+  assert.equal(economy(state).homes,4);
+  assert.equal(economy(state).housingCapacity,5);
+  assert.equal(state.residentVacancies,1);
+  assert.deepEqual(state.army.reserve,{recruit:10});
+  const restored=validatedKingdom(structuredClone(state));
+  assert.deepEqual(restored,state);
+  restored.resources={food:100};
+  collectTax(restored,restored.nextTaxAt);
+  assert.equal(restored.foodShortage,undefined);
+  assert.equal(economy(restored).homes,4);
+  restored.objects.push(...[16,30,44].map(x=>piece('bakery',x,0,0,`bakery-${x}`)));
+  collectTax(restored,restored.nextTaxAt);
+  assert.equal(economy(restored).homes,5);
+  assert.equal(restored.residentVacancies,undefined);
+  assert.deepEqual(restored.army.reserve,{recruit:10});
+});
+
+test('com ração para moradores, escassez afeta somente as tropas sem alimento',()=>{
+  const state=clearedStateWith(piece('peasant',-16,0),piece('barn',0,0));
+  state.army={reserve:{recruit:3},orders:[]};
+  state.foodShortage=true;
+  state.resources={food:9};
+  collectTax(state,state.nextTaxAt);
+  assert.equal(economy(state).homes,5);
+  assert.equal(countTroops(state),2);
+  assert.equal(foodStorage(state).stored,0);
 });
 
 test('a ampliação de uma igreja respeita construções existentes, limites e a prévia de movimento',()=>{
@@ -1539,11 +1921,13 @@ test('a fila de tropas é sequencial por quartel, persiste e credita cada ordem 
   assert.deepEqual(restored,state);
   assert.equal(completeTraining(restored,31_000),true);
   assert.equal(countTroops(restored),1);
+  assert.equal(armyPower(restored),17);
   assert.equal(completeTraining(restored,31_000),false);
   assert.equal(completeTraining(restored,40_000),true);
   assert.deepEqual(restored.army,{reserve:{slinger:1,recruit:3},orders:[]});
   assert.equal(edit(restored,{kind:'remove',id:first.id}).error,undefined);
   assert.equal(countTroops(validatedKingdom(restored)),4);
+  assert.equal(armyPower(restored),53);
 });
 
 test('as pás dos dez moinhos de vento giram sem sair do lote',async()=>{
@@ -1601,11 +1985,11 @@ test('o livro libera objetivos em ordem e conta XP uma vez por missão',()=>{
 
 test('cobrança, saldo insuficiente, expansão e arrecadação sobrevivem ao recarregamento',()=>{
   const now=1700000000000;
-  const kingdom=emptyKingdom(now);
+  const kingdom=clearedKingdom(now);
   let operation=edit(kingdom,{kind:'place',points:[piece('peasant',0,0),piece('smith',12,0)]});
   assert.equal(operation.error,undefined);
   assert.equal(kingdom.gold,4550);
-  assert.deepEqual(economy(kingdom),{homes:5,jobs:5,filled:5,income:40,publicOrder:0,bonusPercent:0,bonusGold:0});
+  assert.deepEqual(economy(kingdom),{homes:5,housingCapacity:5,jobs:5,filled:5,income:40,orderGold:0,publicOrder:0,positiveOrder:0,negativeOrder:0,naturalOrder:0,productionPercent:0,bonusPercent:0,bonusGold:0});
   const cost=expansionCost(kingdom,'north');
   operation=edit(kingdom,{kind:'expand',direction:'north'});
   assert.equal(bounds(kingdom.territory).minZ,-216);
@@ -1655,6 +2039,7 @@ test('expansões nivelam o solo seco, mantêm o rio e persistem no salvamento',(
 
 test('a faixa visível perde o relevo e os obstáculos ao comprar e volta ao desfazer',()=>{
   const kingdom=emptyKingdom();
+  const initialOrder=economy(kingdom).naturalOrder;
   const scene=new Scene();
   const terrain=new Terrain(scene,kingdom.seed,kingdom.territory);
   const parcel=()=>terrain.root.children.find(({geometry})=>
@@ -1672,6 +2057,7 @@ test('a faixa visível perde o relevo e os obstáculos ao comprar e volta ao des
   assert.ok(terrain.expansion);
   assert.deepEqual(Array.from(parcel().geometry.attributes.position.array),original);
   const operation=edit(kingdom,{kind:'expand',direction:'east'});
+  assert.equal(economy(kingdom).naturalOrder,initialOrder);
   terrain.update(kingdom.seed,kingdom.territory);
   const vertices=parcel().geometry.attributes.position;
   for(let i=0;i<vertices.count;i++)assert.equal(vertices.getY(i),0);
@@ -1681,6 +2067,7 @@ test('a faixa visível perde o relevo e os obstáculos ao comprar e volta ao des
   assert.equal(expansionBounds(kingdom.territory,'east').minX,strip.maxX);
 
   edit(kingdom,{kind:'undo',change:operation.undo});
+  assert.equal(economy(kingdom).naturalOrder,initialOrder);
   terrain.update(kingdom.seed,kingdom.territory);
   assert.deepEqual(Array.from(parcel().geometry.attributes.position.array),original);
 });
@@ -1691,12 +2078,12 @@ test('a altura visível do terreno acompanha as duas faces da malha e as regiõe
   const scene=new Scene();
   const terrain=new Terrain(scene,state.seed,state.territory);
   scene.updateMatrixWorld(true);
-  const ground=terrain.root.children.filter(mesh=>mesh.geometry?.type==='PlaneGeometry');
+  const surfaces=terrain.root.children.filter(mesh=>mesh.geometry?.type==='PlaneGeometry'||mesh.name==='Rio, canais e lago');
   const ray=new Raycaster();
   for(const [x,z] of [[-119.2,104.4],[-117.9,105.7],[101.4,-136.8],[179.3,45.6],[195.2,46.8],
     [251.8,46.8],[252.2,46.8],[279.4,46.8],[323.8,46.8],[324.2,46.8]]){
     ray.set(new Vector3(x,100,z), new Vector3(0,-1,0));
-    const height=ray.intersectObjects(ground,false)[0].point.y;
+    const height=ray.intersectObjects(surfaces,false)[0].point.y;
     assert.ok(Math.abs(height-visibleTerrainHeight(x,z,state.seed,state.territory))<.0001);
   }
   assert.equal(visibleTerrainHeight(riverX(0,state.seed),0,state.seed,state.territory),waterLevel);
@@ -1748,6 +2135,18 @@ test('a câmera respeita o terreno em órbita, voo e caminhada',t=>{
   navigation.frame(.02,state,()=>false);
   assert.ok(navigation.position.z<z);
   verify();
+  navigation.yaw=0;
+  navigation.position.set(x,height,z);
+  navigation.frame(.05,state,()=>false);
+  assert.ok(Math.abs(navigation.position.z-(z-.6))<.0001);
+  navigation.position.set(x,height,z);
+  navigation.keys.add('shift');
+  navigation.frame(.05,state,(_,nextZ)=>nextZ<=z-.35&&nextZ>=z-.65);
+  assert.ok(navigation.position.z>z-.35&&navigation.position.z<z);
+  navigation.position.set(x,height,z);
+  navigation.keys.add('d');
+  navigation.frame(.05,state,()=>false);
+  assert.ok(Math.abs(Math.hypot(navigation.position.x-x,navigation.position.z-z)-1.2)<.0001);
   navigation.setMode('free',state);
   assert.ok(camera.position.distanceTo(beforeWalk)<.0001);
   for(const mode of ['orbit','free']){

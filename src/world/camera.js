@@ -9,6 +9,9 @@ import { usesLots } from './lots.js';
 
 const groundClearance=1.4;
 const panoramaDistance=1250;
+const walkSpeed=12;
+const sprintSpeed=24;
+const maxWalkStep=.18;
 
 export class KingdomCamera {
   constructor(canvas,camera) {
@@ -193,13 +196,17 @@ export class KingdomCamera {
     if(this.mode==='walk'){
       const z=Number(pressed('w','arrowup'))-Number(pressed('s','arrowdown'));
       const x=Number(pressed('d','arrowright'))-Number(pressed('a','arrowleft'));
-      const speed=(pressed('shift')?7:4.2)*dt/(x&&z?Math.SQRT2:1);
+      const speed=(pressed('shift')?sprintSpeed:walkSpeed)*dt/(x&&z?Math.SQRT2:1);
       const dx=(x*Math.cos(this.yaw)-z*Math.sin(this.yaw))*speed;
       const dz=(-z*Math.cos(this.yaw)-x*Math.sin(this.yaw))*speed;
-      if(dx && !blocked(this.position.x+dx,this.position.z,.24,this.position.y))this.position.x+=dx;
-      if(dz && !blocked(this.position.x,this.position.z+dz,.24,this.position.y))this.position.z+=dz;
-      const y=supportHeightWrapper(this.position.x,this.position.z,state,this.position.y+.79,this.surfaces);
-      this.position.y+=(y-this.position.y)*Math.min(1,dt*15);
+      const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/maxWalkStep));
+      const stepX=dx/steps,stepZ=dz/steps;
+      for(let step=0;step<steps;step++){
+        if(stepX&&!blocked(this.position.x+stepX,this.position.z,.24,this.position.y))this.position.x+=stepX;
+        if(stepZ&&!blocked(this.position.x,this.position.z+stepZ,.24,this.position.y))this.position.z+=stepZ;
+        const y=supportHeightWrapper(this.position.x,this.position.z,state,this.position.y+.79,this.surfaces);
+        this.position.y+=(y-this.position.y)*Math.min(1,dt*15/steps);
+      }
       this.camera.position.copy(this.position);
       this.camera.position.y=Math.max(this.position.y+1.66,this.floorAt(this.position.x,this.position.z)+groundClearance);
       this.camera.rotation.set(this.pitch,this.yaw,0,'YXZ');

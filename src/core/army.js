@@ -1,24 +1,15 @@
 import { buildingLevel } from './building-levels.js';
 
-export const troopRanges={melee:'Corpo a corpo',medium:'Média distância',long:'Longa distância'};
-export const troopTypes=[
-  ['recruit','Recruta da vila','melee',12,7,32,5],
-  ['slinger','Fundibulário','medium',17,9,45,6],
-  ['archer','Arqueiro do vale','long',23,11,65,8],
-  ['spearman','Lanceiro','melee',27,19,92,10],
-  ['crossbow','Besteiro','medium',36,22,125,12],
-  ['bow-guard','Arqueiro veterano','long',43,27,165,14],
-  ['sword-guard','Espadachim da guarda','melee',49,39,220,16],
-  ['royal-crossbow','Besteiro da coroa','medium',62,43,290,19],
-  ['royal-archer','Arqueiro real','long',73,49,380,22],
-  ['imperial-guard','Guardião Imperial','melee',86,70,490,25],
-].map(([id,name,range,power,defense,cost,seconds],i)=>({id,name,range,power,defense,cost,seconds,level:i+1}));
+import { troopTypes } from './troops.js';
+export { troopRanges,troopTypes } from './troops.js';
 
 const units=new Map(troopTypes.map(troop=>[troop.id,troop]));
 const orderLimit=20;
 const armyLimit=100000;
 export const getTroop = id => units.get(id);
 export const countTroops = state => Object.values(state.army?.reserve??{}).reduce((count,value)=>count+value,0);
+export const armyPower = state => Object.entries(state.army?.reserve??{})
+  .reduce((total,[id,amount])=>total+getTroop(id).power*amount,0);
 export const hasTraining = (state,id) => Boolean(state.army?.orders.some(order=>order.barracks===id));
 
 export function completeTraining(state,now=Date.now()) {

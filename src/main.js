@@ -14,13 +14,13 @@ import { BAND,expansionBounds,expansionOptions } from './world/terrain-data.js';
 import { LOT_SIZE,usesLots } from './world/lots.js';
 import { SaveManager } from './storage/saves.js';
 import { profile,refreshAccount,request,setProfile } from './storage/account.js';
-import { collectTax, expansionCost, upgradeStarter, validatedKingdom } from './core/kingdom.js';
+import { collectTax, expansionCost, kingdomFortificationUpgrade, upgradeStarter, validatedKingdom } from './core/kingdom.js';
 import { buildingLevel, buildingUpgrade } from './core/building-levels.js';
-import { completeTraining, getTroop, trainTroop, troopRanges, troopTypes } from './core/army.js';
+import { completeTraining, countTroops, getTroop, trainTroop, troopRanges, troopTypes } from './core/army.js';
 import { findMission, missionProgress, missionStats, missionStatus } from './core/missions.js';
 import { setEconomyRules } from './core/economy-rules.js';
 import { castleTypes, gates } from './core/geometry.js';
-import { fortificationUpgrade,isFixedFortification,isVillageWall,villageWallId } from './core/fortifications.js';
+import { isFixedFortification,isVillageWall,villageWallId } from './core/fortifications.js';
 import { Editor } from './core/editor.js';
 
 const initialEconomy=request('/economy',{account:null,timeout:20000}).catch(()=>null);
@@ -320,7 +320,7 @@ async function action(which,value) {
     case 'upgrade-walls':
     case 'upgrade-gate':
       if(!guest&&editor.selected){
-        const selected=editor.selected,kingdom=state,upgrade=fortificationUpgrade(selected);
+        const selected=editor.selected,kingdom=state,upgrade=kingdomFortificationUpgrade(state,selected);
         if(!upgrade)break;
         if(state.gold<upgrade.cost){hud.notify('Moedas insuficientes.');break;}
         const ready=!view||await loadFortificationKit(upgrade.level);
@@ -419,6 +419,7 @@ async function action(which,value) {
     case 'gate': firstGate(); break;
     case 'clear-selection': editor.select(null); break;
     case 'production': hud.showProduction(active()); break;
+    case 'resource': hud.showResource(active(),value); break;
     case 'food-storage':
       if(editor.selected?.type==='barn')hud.showFoodStorage(active(),editor.selected);
       break;
@@ -632,12 +633,26 @@ document.addEventListener('visibilitychange',()=>{
 
 setInterval(()=>{
   if(document.hidden||root.dataset.ready!=='true'||guest)return;
-  const taxed=collectTax(state), trained=completeTraining(state);
-  if(taxed){updateHUD();audio.harvest();if(view)view.bellAt=view.clock;}
+  const previousVacancies=state.residentVacancies??0,previousTroops=countTroops(state),wasShort=state.foodShortage;
+  const taxed=collectTax(state);
+  const deserted=previousTroops-countTroops(state);
+  const departing=(state.residentVacancies??0)-previousVacancies;
+  const trained=completeTraining(state);
+  if(departing)changed();
+  else if(taxed||trained)updateHUD();
   else hud.tax(state);
+  if(taxed){audio.harvest();if(view)view.bellAt=view.clock;}
+  if(deserted||departing>0){
+    const losses=[];
+    if(departing>0)losses.push(departing===1?'1 morador partiu':`${departing} moradores partiram`);
+    if(deserted)losses.push(deserted===1?'1 soldado desertou':`${deserted} soldados desertaram`);
+    hud.notify(`${losses.join(' e ')} por falta de alimentos.`);
+  }else if(taxed&&state.foodShortage&&!wasShort){
+    hud.notify('Faltou comida neste ciclo. Reponha o estoque para evitar partidas e deserções.');
+  }
   if(taxed||trained)saves.save(state);
   if(hud.armyOpen){
-    if(trained&&editor.selected?.type==='barracks'){
+    if((trained||deserted)&&editor.selected?.type==='barracks'){
       const amount=hud.popup.querySelector('#army-amount')?.valueAsNumber;
       renderArmy(editor.selected,amount||1);
     }else hud.updateArmy(state);

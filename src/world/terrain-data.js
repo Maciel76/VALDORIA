@@ -1,5 +1,5 @@
 import { availableLots,lotBounds,lotRectangle,ownsLotRectangle,usesLots } from './lots.js';
-import { lakeIntake,riverX,riverSurfaceWidth,waterDistance,waterLevel,waterShoreline } from './hydrology.js';
+import { lakeIntake,riverX,riverSurfaceWidth,waterDistance,waterLevel,waterShoreline,westLakeDistance } from './hydrology.js';
 export { inWater,riverX,riverWidth,riverSurfaceWidth,waterLevel,waterDistance,waterSurface } from './hydrology.js';
 
 export const BASE = 180;
@@ -78,9 +78,14 @@ export function terrainHeight(x,z,seed,territory) {
   const rolling = (Math.sin((x + seed % 51) / 33) * 6.8 + Math.cos((z - seed % 37) / 31) * 5.5 +
     Math.sin((x + z) / 19) * 2.2 + Math.cos((z - x) / 62) * 4 + 6) * heart;
   const small = Math.sin(x / 13) * Math.cos(z / 21) * .34;
-  const inland=(rolling+small)*relief;
+  const hills=(rolling+small)*relief;
+  const westBank=westLakeDistance(x,z)-waterShoreline;
+  const lift=1-smoothGrade((westBank-4)/18);
+  const submergedBasin=smoothGrade((waterLevel-hills)/1.4);
+  const inland=hills+Math.max(0,waterLevel+.45-hills)*lift*submergedBasin;
   const shelf=waterLevel+Math.min(1.12,Math.max(.19,(inland-waterLevel)*.36))*smoothGrade(bank/3.2);
-  return shelf+(inland-shelf)*smoothGrade(bank/12);
+  const bankBlend=bank===westBank?5:12;
+  return shelf+(inland-shelf)*smoothGrade(bank/bankBlend);
 }
 
 export function sceneryFade(x,z,edge) {
